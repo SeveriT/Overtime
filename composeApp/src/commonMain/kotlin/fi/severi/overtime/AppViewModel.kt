@@ -409,7 +409,7 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
                     withTimeoutOrNull(LAUNCH_REFRESH_WAIT_MS) { player.state.first { it.playing } }
                     delay(LAUNCH_REFRESH_SETTLE_MS)
                 }
-                refreshAll(quiet = true, guideMaxAgeMs = GUIDE_MAX_AGE_MS)
+                refreshAll(quiet = true, guideMaxAgeMs = _settings.value.guideRefresh.maxAgeMs)
             }
         }
         // Resuming the last channel happens in the init block at the end of the class, once every
@@ -937,7 +937,10 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
      * there are cached channels to fall back on, keeps a failure out of the sidebar.
      */
     /** Refreshes a source; its guides are downloaded again once older than [guideMaxAgeMs]. */
-    fun refreshSource(id: String, quiet: Boolean = false, guideMaxAgeMs: Long = GUIDE_MANUAL_MAX_AGE_MS) {
+    /** Refresh by hand: guides older than 1 hour, or the Guide refresh setting if that's shorter. */
+    private fun manualGuideMaxAgeMs(): Long = minOf(GUIDE_MANUAL_MAX_AGE_MS, _settings.value.guideRefresh.maxAgeMs)
+
+    fun refreshSource(id: String, quiet: Boolean = false, guideMaxAgeMs: Long = manualGuideMaxAgeMs()) {
         val source = _sources.value.firstOrNull { it.id == id } ?: return
         scope.launch {
             error.value = null
@@ -967,7 +970,7 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
         }
     }
 
-    fun refreshAll(quiet: Boolean = false, guideMaxAgeMs: Long = GUIDE_MANUAL_MAX_AGE_MS) =
+    fun refreshAll(quiet: Boolean = false, guideMaxAgeMs: Long = manualGuideMaxAgeMs()) =
         _sources.value.forEach { refreshSource(it.id, quiet, guideMaxAgeMs) }
 
     /** How many guides an M3U playlist's own header names (shown in the sources list). */
@@ -1022,9 +1025,6 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
 
         /** ...and then this much more, so the picture is up before the downloads start. */
         const val LAUNCH_REFRESH_SETTLE_MS = 3_000L
-
-        /** A guide downloaded within this long is reused by the refresh at start-up. */
-        const val GUIDE_MAX_AGE_MS = 12 * 60 * 60_000L
 
         /** Refresh by hand re-downloads guides older than this. */
         const val GUIDE_MANUAL_MAX_AGE_MS = 60 * 60_000L

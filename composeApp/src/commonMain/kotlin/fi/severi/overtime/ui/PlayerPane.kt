@@ -726,8 +726,8 @@ private val UP_NEXT_CORNER = 22.dp
 /** Toolbar menus report opening and closing so the controls stay up meanwhile. */
 private val LocalMenuOpenChange = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 
-/** Picture (brightness, contrast, saturation) and sound (delay, levelling, equaliser) in a menu;
- * highlighted while either is adjusted. */
+/** Picture (brightness, contrast, saturation) and sound (delay, levelling, equaliser) in a menu. Same
+ * look as the other toolbar buttons (it used to fill in while adjusted); the tooltip says when it is. */
 @Composable
 private fun PictureButton(vm: AppViewModel) {
     var open by remember { mutableStateOf(false) }
@@ -739,15 +739,8 @@ private fun PictureButton(vm: AppViewModel) {
     val picture by vm.picture.collectAsState()
     val audio by vm.audio.collectAsState()
     Box {
-        WithTooltip("Picture and sound") {
-            FilledTonalIconToggleButton(
-                checked = !picture.isDefault || !audio.isDefault,
-                onCheckedChange = { open = true },
-                shapes = IconButtonDefaults.toggleableShapes(),
-            ) {
-                Icon(Icons.Default.Tune, contentDescription = "Picture and sound settings")
-            }
-        }
+        val adjusted = !picture.isDefault || !audio.isDefault
+        ToolbarButton(Icons.Default.Tune, if (adjusted) "Picture and sound (adjusted)" else "Picture and sound") { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large) {
             Column(Modifier.width(340.dp).padding(start = 16.dp, end = 8.dp, bottom = 8.dp)) {
                 ChannelAdjustSwitch(vm)

@@ -125,6 +125,8 @@ data class AppSettings(
     val rewindMinutes: Int = 5,
     /** Reload every source's channels and guide in the background when the app opens. */
     val refreshOnLaunch: Boolean = true,
+    /** How old a saved guide may be before the start-up refresh downloads it again. */
+    val guideRefresh: GuideRefresh = GuideRefresh.H12,
     /** Start the next episode as soon as one ends. */
     val autoplayNext: Boolean = true,
     /** Up next appears this long before an episode ends, roughly when its end credits start. */
@@ -265,6 +267,23 @@ enum class SubtitleEdge(val label: String) {
     OUTLINE("Outline"),
     SHADOW("Drop shadow"),
     BOX("Background box"),
+}
+
+/**
+ * Settings > General > Guide refresh: the start-up refresh downloads a guide again only once the saved
+ * copy is this old (guide hosts often limit downloads per day). Refresh by hand uses this or 1 hour,
+ * whichever is shorter.
+ */
+@Serializable
+enum class GuideRefresh(val label: String, val hours: Int) {
+    EVERY_START("Every start", 0),
+    H1("1 h", 1),
+    H3("3 h", 3),
+    H6("6 h", 6),
+    H12("12 h", 12),
+    H24("24 h", 24);
+
+    val maxAgeMs: Long get() = hours * 60 * 60_000L
 }
 
 @Serializable

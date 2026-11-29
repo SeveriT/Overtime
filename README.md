@@ -9,7 +9,7 @@ IPTV player for Windows, built with Kotlin, Compose Multiplatform (Material 3 Ex
 - Channel groups, search and favourite channels
 - Favourite groups pinned to the top of the group list
 - Live rewind: pause and rewind up to 5 minutes
-- Automatic channel and guide refresh
+- Automatic channel and guide refresh, with a choice of how often guides are downloaded again
 
 ### Programme guide
 - XMLTV guides, including guides named in M3U playlists

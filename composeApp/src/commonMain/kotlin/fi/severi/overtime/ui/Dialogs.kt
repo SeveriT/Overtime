@@ -90,6 +90,7 @@ import androidx.compose.ui.window.DialogProperties
 import fi.severi.overtime.AppViewModel
 import fi.severi.overtime.data.nowMillis
 import fi.severi.overtime.model.GroupSort
+import fi.severi.overtime.model.GuideRefresh
 import fi.severi.overtime.model.Source
 import fi.severi.overtime.model.SourceType
 import fi.severi.overtime.model.UpNextLead
@@ -489,6 +490,7 @@ fun SettingsDialog(vm: AppViewModel, onDismiss: () -> Unit, onOpenSources: () ->
     var groupSort by remember { mutableStateOf(settings.groupSort) }
     var rewindEnabled by remember { mutableStateOf(settings.rewindEnabled) }
     var refreshOnLaunch by remember { mutableStateOf(settings.refreshOnLaunch) }
+    var guideRefresh by remember { mutableStateOf(settings.guideRefresh) }
     var autoplayNext by remember { mutableStateOf(settings.autoplayNext) }
     var shortcutKeys by remember { mutableStateOf(settings.shortcuts) }
     var upNextLead by remember { mutableStateOf(settings.upNextLead) }
@@ -527,6 +529,7 @@ fun SettingsDialog(vm: AppViewModel, onDismiss: () -> Unit, onOpenSources: () ->
                             groupSort = groupSort,
                             rewindEnabled = rewindEnabled,
                             refreshOnLaunch = refreshOnLaunch,
+                            guideRefresh = guideRefresh,
                             autoplayNext = autoplayNext,
                             shortcuts = shortcutKeys,
                             upNextLead = upNextLead,
@@ -605,7 +608,14 @@ fun SettingsDialog(vm: AppViewModel, onDismiss: () -> Unit, onOpenSources: () ->
                 checked = refreshOnLaunch,
                 onCheckedChange = { refreshOnLaunch = it },
             )
-
+            FieldLabel("Guide refresh: download the guide again when it's older than")
+            ChipChoice(GuideRefresh.entries, guideRefresh, { it.label }) { guideRefresh = it }
+            Text(
+                "A newer saved guide is used as it is, because guide hosts often limit downloads per day. " +
+                    "Refresh by hand downloads guides older than 1 hour, or this, if shorter.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             SectionHeader("Channel groups")
             FieldLabel("Channel group order")
