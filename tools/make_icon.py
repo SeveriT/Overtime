@@ -35,9 +35,11 @@ SS = 8                        # supersampling factor (at least 1024 px are drawn
 SHAPE_SHARE = 0.93            # the wavy shape's width as a share of the icon (room for its drop shadow)
 WAVE_DEPTH = 0.8              # share of the Android Studio outline's wave depth (shallower waves)
 PLAY_SHARE = 0.50             # the triangle's height as a share of the icon (0.44 until the user asked for bigger)
-PLAY_HOLE = 0.36              # the hollow inside: the same triangle at this scale, with the same centre point
-# The triangle is centred halfway between its bounding box centre and its centroid: the box centre alone
-# looks too far left, the centroid too far right.
+PLAY_HOLE = 0.36              # the hollow inside: the same triangle at this scale, with the same centre point,
+PLAY_HOLE_SHIFT = -0.02       # then moved this share of the triangle's height to the right (negative: left)
+# Where the triangle is centred: 0 = its centroid (looks too far right), 1 = its bounding box centre (looks
+# too far left); the point this far between the two goes in the icon's middle.
+PLAY_CENTRE = 0.5
 
 GLOW_RADIUS = 0.36            # soft light disc behind the triangle, as a share of the icon
 GLOW_BLUR = 0.06
@@ -178,9 +180,11 @@ def _shape_mask(s, box, dy=0.0):
 
 
 def play_centre():
-    """The triangle's point that goes in the icon's middle: halfway between its box centre and centroid."""
+    """The triangle's point that goes in the icon's middle: PLAY_CENTRE of the way from its centroid to its
+    box centre."""
     x0, x1, y0, y1 = _bounds(PLAY)
-    return ((x0 + x1) / 2 + (2 * x0 + x1) / 3) / 2, (y0 + y1) / 2
+    centroid, box = (2 * x0 + x1) / 3, (x0 + x1) / 2
+    return centroid + (box - centroid) * PLAY_CENTRE, (y0 + y1) / 2
 
 
 def _play_masks(s, height):
@@ -188,8 +192,10 @@ def _play_masks(s, height):
     hole's own centre point is in the icon's middle too."""
     cx, cy = play_centre()
     solid = _fill(PLAY, s, height, (cx, cy), height=True)
-    hole = _fill([(cx + (x - cx) * PLAY_HOLE, cy + (y - cy) * PLAY_HOLE) for x, y in PLAY], s, height * PLAY_HOLE,
-                 (cx, cy), height=True)
+    x0, x1, y0, y1 = _bounds(PLAY)
+    shift = PLAY_HOLE_SHIFT * (y1 - y0)
+    hole = _fill([(cx + (x - cx) * PLAY_HOLE + shift, cy + (y - cy) * PLAY_HOLE) for x, y in PLAY], s,
+                 height * PLAY_HOLE, (cx, cy), height=True)
     return solid, hole
 
 
