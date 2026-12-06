@@ -1,17 +1,21 @@
 """Generates the Overtime app icon for the Windows app (master PNG, window icon PNG, multi-size ICO) and,
 optionally, the Android app's launcher icon layers.
 
-Design: the Material Icons "live_tv" glyph (Rounded: a TV with antennas and a play triangle), drawn a
-little bolder, in near black (#0A0A0B) on a light blue (#8AD0F2) rounded square, with a flat "long
-shadow" running from it at 45 degrees to the bottom-right edge. Both apps share this look.
+Design (2026-12-06): Next Player's rounded play triangle, hollow (a smaller copy cut out of its middle), in near
+black (#0A0A0B) on a wavy "cookie" shape (the outline of the Android Studio app icon, its waves made a little
+shallower) in light blue (#8AD0F2), with a soft light glow behind the triangle, a flat "long shadow" running from the triangle at 45 degrees to the edge, and a
+faint drop shadow under the whole shape. Both apps share this look; on Android the shape sits on a transparent
+background, so launchers show the waves instead of cropping them into their own mask.
 
-Glyph source (Apache 2.0, Compose material-icons-extended Icons.Rounded.LiveTv): tools/symbols/live_tv_rounded_24px.svg
+Symbols in tools/symbols: play_rounded_108px.svg (Next Player's launcher glyph, GPL-3.0 like the Android app)
+and wavy_outline_128px.svg (the outline traced from the Android Studio icon).
 
 Run from the repo root:
     python tools/make_icon.py
     python tools/make_icon.py --android <OvertimeAndroid>/app/src/main/res
 """
 import argparse
+import math
 import re
 from pathlib import Path
 
@@ -26,19 +30,27 @@ BACKGROUND = (0x8A, 0xD0, 0xF2)  # light blue (#8AD0F2), chosen by the user
 GLYPH = (0x0A, 0x0A, 0x0B)       # near black (#0A0A0B)
 
 ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
-SMALL_MAX = 32                # sizes up to this get a slightly bigger glyph (and a smaller margin)
-SS = 8                        # supersampling factor
+SS = 8                        # supersampling factor (at least 1024 px are drawn)
 
-# Glyph box as a share of the icon (0.72 / 0.74 until 2026-11-25, when the user asked for a 10 % smaller TV)
-GLYPH_SHARE = 0.648
-GLYPH_SHARE_SMALL = 0.666     # sizes up to SMALL_MAX
+SHAPE_SHARE = 0.93            # the wavy shape's width as a share of the icon (room for its drop shadow)
+WAVE_DEPTH = 0.8              # share of the Android Studio outline's wave depth (shallower waves)
+PLAY_SHARE = 0.50             # the triangle's height as a share of the icon (0.44 until the user asked for bigger)
+PLAY_HOLE = 0.36              # the hollow inside: the same triangle at this scale, with the same centre point
+# The triangle is centred halfway between its bounding box centre and its centroid: the box centre alone
+# looks too far left, the centroid too far right.
 
-# The TV's strokes are 2 glyph units thick; this much is added on every side (a bolder glyph).
-GLYPH_THICKEN = 0.3
-# Flat "long shadow" (like many launcher icon packs): the glyph's silhouette dragged at 45 degrees to the
-# bottom-right edge, darkest at the glyph and fading towards the far corner.
-LONG_SHADOW_OPACITY = 0.24
+GLOW_RADIUS = 0.36            # soft light disc behind the triangle, as a share of the icon
+GLOW_BLUR = 0.06
+GLOW_OPACITY = 0.35
+
+# Flat "long shadow": the triangle's silhouette dragged at 45 degrees to the bottom-right edge, darkest at the
+# triangle and fading towards the far corner, cut off at the shape's edge.
+LONG_SHADOW_OPACITY = 0.16
 LONG_SHADOW_FADE = 0.75       # share of the opacity lost by the bottom-right corner
+
+# The shape's own drop shadow, as in the Android Studio icon: the same shape in 20 % black, 1.17/128 lower.
+DROP_OPACITY = 0.2
+DROP_OFFSET = 1.171 / 128
 
 # ---- tiny SVG path reader (M L H V Q T C S Z, absolute and relative) -------------------
 
@@ -124,24 +136,65 @@ def parse_path(d):
     return polygons
 
 
-VIEWBOX = 24  # the glyph is drawn in a 24 x 24 box
-SCREEN_CENTRE_Y = 14  # middle of the TV's screen in glyph units
+def _symbol(name):
+    svg = (SYMBOLS / name).read_text()
+    return parse_path(re.search(r'\sd="([^"]+)"', svg).group(1))[0]
 
 
-def load_symbol():
-    svg = (SYMBOLS / "live_tv_rounded_24px.svg").read_text()
-    return parse_path(re.search(r'\sd="([^"]+)"', svg).group(1))
+def _bounds(points):
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    return min(xs), max(xs), min(ys), max(ys)
 
 
-def _mask(polygons, size, scale, offset, offset_y):
-    """Even-odd fill: XOR of every polygon, which keeps the screen hollow and the triangle solid."""
-    mask = Image.new("1", (size, size), 0)
-    for poly in polygons:
-        layer = Image.new("1", (size, size), 0)
-        pts = [(offset + px * scale, offset_y + py * scale) for px, py in poly]
-        ImageDraw.Draw(layer).polygon(pts, fill=1)
-        mask = ImageChops.logical_xor(mask, layer)
-    return mask.convert("L")
+def _shallower(points, depth):
+    """Pulls every point of a wavy outline towards its outer radius, so the waves are [depth] as deep."""
+    cx = sum(p[0] for p in points) / len(points)
+    cy = sum(p[1] for p in points) / len(points)
+    radii = [math.hypot(x - cx, y - cy) for x, y in points]
+    outer = max(radii)
+    return [(cx + (x - cx) * (outer - (outer - r) * depth) / r, cy + (y - cy) * (outer - (outer - r) * depth) / r)
+            for (x, y), r in zip(points, radii)]
+
+
+PLAY = _symbol("play_rounded_108px.svg")
+OUTLINE = _shallower(_symbol("wavy_outline_128px.svg"), WAVE_DEPTH)
+
+
+def _fill(points, s, box, centre, dx=0.0, dy=0.0, height=False):
+    """Fills [points] scaled so their width (or height) is [box] px, with [centre] at the canvas middle."""
+    x0, x1, y0, y1 = _bounds(points)
+    scale = box / ((y1 - y0) if height else (x1 - x0))
+    cx, cy = centre
+    mask = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(mask).polygon(
+        [(s / 2 + dx + (x - cx) * scale, s / 2 + dy + (y - cy) * scale) for x, y in points], fill=255)
+    return mask
+
+
+def _shape_mask(s, box, dy=0.0):
+    x0, x1, y0, y1 = _bounds(OUTLINE)
+    return _fill(OUTLINE, s, box, ((x0 + x1) / 2, (y0 + y1) / 2), dy=dy)
+
+
+def play_centre():
+    """The triangle's point that goes in the icon's middle: halfway between its box centre and centroid."""
+    x0, x1, y0, y1 = _bounds(PLAY)
+    return ((x0 + x1) / 2 + (2 * x0 + x1) / 3) / 2, (y0 + y1) / 2
+
+
+def _play_masks(s, height):
+    """The solid triangle and its hole: the same triangle scaled by PLAY_HOLE about the centre point, so the
+    hole's own centre point is in the icon's middle too."""
+    cx, cy = play_centre()
+    solid = _fill(PLAY, s, height, (cx, cy), height=True)
+    hole = _fill([(cx + (x - cx) * PLAY_HOLE, cy + (y - cy) * PLAY_HOLE) for x, y in PLAY], s, height * PLAY_HOLE,
+                 (cx, cy), height=True)
+    return solid, hole
+
+
+def _scaled(mask, opacity):
+    return mask.point(lambda v: round(v * opacity))
 
 
 def _shifted(mask, dx, dy):
@@ -149,35 +202,6 @@ def _shifted(mask, dx, dy):
     out = Image.new("L", mask.size, 0)
     out.paste(mask, (round(dx), round(dy)))
     return out
-
-
-def _scaled(mask, opacity):
-    return mask.point(lambda v: round(v * opacity))
-
-
-def _rounded_square(s, margin):
-    """Nearly full-bleed rounded square, corner ≈ 22 % (an extra-large M3 corner at icon scale)."""
-    mask = Image.new("L", (s, s), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([margin, margin, s - margin - 1, s - margin - 1], round(s * 0.22), fill=255)
-    return mask
-
-
-def _glyph_mask(s, glyph_box):
-    """The TV glyph in an s x s canvas: glyph_box px wide, its screen (not the antennas) centred, with
-    its strokes made GLYPH_THICKEN units bolder on every side."""
-    scale = glyph_box / VIEWBOX
-    offset = (s - glyph_box) / 2
-    offset_y = s / 2 - SCREEN_CENTRE_Y * scale
-    return _thicken(_mask(load_symbol(), s, scale, offset, offset_y), GLYPH_THICKEN * scale)
-
-
-def _thicken(mask, px):
-    """Grows a mask's edges outward by about [px]: blur, then a low threshold (a blur's value falls to
-    30/255 at ~1.19 sigma outside an edge). Corners come out softly rounded, like the glyph's own."""
-    if px < 0.5:
-        return mask
-    blurred = mask.filter(ImageFilter.GaussianBlur(px / 1.19))
-    return blurred.point(lambda v: 255 if v >= 30 else 0)
 
 
 def _long_shadow(glyph, length):
@@ -199,33 +223,37 @@ def _diagonal_fade(s):
     return diagonal.point(lambda d: round(255 * (1 - LONG_SHADOW_FADE * d / 255)))
 
 
-def _long_shadow_alpha(glyph, s):
-    shadow = ImageChops.multiply(_long_shadow(glyph, s), _diagonal_fade(s))
-    return _scaled(shadow, LONG_SHADOW_OPACITY)
-
-
 def _paint(img, colour, alpha):
     img.paste(Image.new("RGBA", img.size, colour + (255,)), (0, 0), alpha)
+
+
+def _draw(s, icon):
+    """The whole icon, [icon] px wide, centred on a transparent s x s canvas."""
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    box = icon * SHAPE_SHARE
+    shape = _shape_mask(s, box)
+    _paint(img, (0, 0, 0), _scaled(_shape_mask(s, box, dy=DROP_OFFSET * box), DROP_OPACITY))
+    _paint(img, BACKGROUND, shape)
+
+    glow = Image.new("L", (s, s), 0)
+    r = icon * GLOW_RADIUS
+    ImageDraw.Draw(glow).ellipse([s / 2 - r, s / 2 - r, s / 2 + r, s / 2 + r], fill=255)
+    glow = _scaled(glow.filter(ImageFilter.GaussianBlur(icon * GLOW_BLUR)), GLOW_OPACITY)
+    _paint(img, (255, 255, 255), ImageChops.multiply(glow, shape))
+
+    # The long shadow comes from the solid triangle and stays out of the hole, which shows the plain shape
+    solid, hole = _play_masks(s, icon * PLAY_SHARE)
+    shadow = _scaled(ImageChops.multiply(_long_shadow(solid, s), _diagonal_fade(s)), LONG_SHADOW_OPACITY)
+    _paint(img, (0, 0, 0), ImageChops.subtract(ImageChops.multiply(shadow, shape), hole))
+    _paint(img, GLYPH, ImageChops.subtract(solid, hole))
+    return img
 
 
 # ---- Windows icon ---------------------------------------------------------------------
 
 def render(size):
-    small = size <= SMALL_MAX
     s = max(size * SS, 1024)
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-
-    shape = _rounded_square(s, round(s * (0.02 if small else 0.04)))
-    _paint(img, BACKGROUND, shape)
-
-    # Glyph box as a share of the icon. The TV fills 22/24 of its box, so GLYPH_SHARE 0.648 puts it at
-    # ~59 % of the icon width with breathing room; small sizes run a touch larger to stay legible. Every
-    # size has the long shadow (the user wanted it on the taskbar and title bar sizes too).
-    glyph = _glyph_mask(s, s * (GLYPH_SHARE_SMALL if small else GLYPH_SHARE))
-    _paint(img, (0, 0, 0), ImageChops.multiply(_long_shadow_alpha(glyph, s), shape))
-    _paint(img, GLYPH, glyph)
-    img.putalpha(shape)
-    return img.resize((size, size), Image.LANCZOS)
+    return _draw(s, s).resize((size, size), Image.LANCZOS)
 
 
 def write_windows():
@@ -246,24 +274,14 @@ def write_windows():
 
 # ---- Android launcher icon ------------------------------------------------------------
 
-# Adaptive icon layers are 108 dp; the launcher shows the middle 72 dp through its own mask shape.
+# Adaptive icon layers are 108 dp; launchers show at most the middle 72 dp through their mask. The wavy
+# shape is drawn whole in the foreground on a transparent background, ICON_DP wide, so it fits inside every
+# common mask (circle, squircle, rounded square) and keeps its waves.
 ADAPTIVE_DP = 108
-VISIBLE_DP = 72
+ICON_DP = 70
 DENSITIES = {"mdpi": 1.0, "hdpi": 1.5, "xhdpi": 2.0, "xxhdpi": 3.0, "xxxhdpi": 4.0}
 LEGACY_DP = 48
-
-
-def _adaptive_layers(px):
-    """Foreground (glyph + its long shadow) and plain background layers, px x px."""
-    s = px * SS
-    unit = s * VISIBLE_DP / ADAPTIVE_DP  # the glyph is sized to the visible icon, not the 108 dp layer
-    glyph = _glyph_mask(s, unit * GLYPH_SHARE)
-    fg = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    # The shadow runs off the 108 dp layer; the launcher's mask (whatever its shape) cuts it at the edge.
-    _paint(fg, (0, 0, 0), _long_shadow_alpha(glyph, s))
-    _paint(fg, GLYPH, glyph)
-    bg = Image.new("RGBA", (s, s), BACKGROUND + (255,))
-    return fg.resize((px, px), Image.LANCZOS), bg.resize((px, px), Image.LANCZOS)
+SPLASH_DP = 288
 
 
 def write_android(res):
@@ -271,12 +289,26 @@ def write_android(res):
     for name, density in DENSITIES.items():
         folder = res / f"mipmap-{name}"
         folder.mkdir(parents=True, exist_ok=True)
-        fg, bg = _adaptive_layers(round(ADAPTIVE_DP * density))
+        px = round(ADAPTIVE_DP * density)
+        s = px * SS
+        fg = _draw(s, s * ICON_DP / ADAPTIVE_DP).resize((px, px), Image.LANCZOS)
         fg.save(folder / "ic_launcher_foreground.webp", lossless=True)
-        bg.save(folder / "ic_launcher_background.webp", lossless=True)
         legacy = render(round(LEGACY_DP * density))
         legacy.save(folder / "ic_launcher.webp", lossless=True)
         legacy.save(folder / "ic_launcher_round.webp", lossless=True)
+
+    # Splash (windowSplashScreenAnimatedIcon, no icon background): a 288 dp icon of which the middle 192 dp
+    # circle shows, the same 2/3 as an adaptive layer, so it's the launcher foreground drawn bigger. Only
+    # xxxhdpi: other densities scale it down.
+    folder = res / "drawable-xxxhdpi"
+    folder.mkdir(parents=True, exist_ok=True)
+    px = SPLASH_DP * 4
+    s = px * 2
+    _draw(s, s * ICON_DP / ADAPTIVE_DP).resize((px, px), Image.LANCZOS).save(folder / "ic_splash.webp", lossless=True)
+
+    # Recents (TaskDescription icon, see the app's RecentsIcon.kt): the whole icon as a flat bitmap, so One UI
+    # shows it as it is instead of cropping the adaptive icon into a circle.
+    render(LEGACY_DP * 4).save(folder / "ic_recents.webp", lossless=True)
     print("Wrote Android launcher icons under", res)
 
 
