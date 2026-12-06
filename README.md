@@ -1,6 +1,14 @@
+<p align="center"><img src="composeApp/icons/overtime.png" alt="Overtime icon" width="128"></p>
+
 # Overtime
 
 IPTV player for Windows, built with Kotlin, Compose Multiplatform (Material 3 Expressive) and libVLC.
+There is also [Overtime for Android](https://github.com/SeveriT/Overtime-Android).
+
+## Download
+
+Get the portable zip from [Releases](https://github.com/SeveriT/Overtime/releases/latest): unzip it anywhere and
+run `Overtime\Overtime.exe`. No install, Java or VLC needed.
 
 ## Features
 
@@ -41,6 +49,7 @@ IPTV player for Windows, built with Kotlin, Compose Multiplatform (Material 3 Ex
 - Custom accent, sidebar and title bar colours
 - Compact layout for narrow windows
 - Scrollbars on long sidebar lists
+- App icon shared with the Android app: a hollow play button on a wavy light blue shape
 
 ## Requirements
 
