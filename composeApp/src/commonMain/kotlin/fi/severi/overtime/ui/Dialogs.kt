@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.filled.ViewList
@@ -161,6 +162,7 @@ private enum class SettingsPage(val label: String, val icon: ImageVector) {
     AUDIO_SUBTITLES("Audio & subtitles", Icons.Default.Subtitles),
     APPEARANCE("Appearance", Icons.Default.Palette),
     MOVIES("Movies & series", Icons.Default.Movie),
+    TRAKT("Trakt", Icons.Default.Sync),
     HIDDEN("Hidden channels", Icons.Default.VisibilityOff),
     SHORTCUTS("Shortcuts", Icons.Default.Keyboard),
 }
@@ -218,7 +220,7 @@ private fun ColumnScope.HiddenChannelsPage(vm: AppViewModel) {
 private var lastSettingsPage = SettingsPage.GENERAL
 
 @Composable
-private fun SectionHeader(text: String) {
+internal fun SectionHeader(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmallEmphasized,
@@ -744,6 +746,7 @@ fun SettingsDialog(vm: AppViewModel, onDismiss: () -> Unit, onOpenSources: () ->
                 }
             }
                             }
+                            SettingsPage.TRAKT -> TraktPage(vm)
                             SettingsPage.HIDDEN -> HiddenChannelsPage(vm)
                             SettingsPage.SHORTCUTS -> {
                                 SectionHeader("Keyboard shortcuts")

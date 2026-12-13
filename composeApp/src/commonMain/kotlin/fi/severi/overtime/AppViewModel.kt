@@ -2,6 +2,7 @@ package fi.severi.overtime
 
 import fi.severi.overtime.data.LOCAL_SOURCE
 import fi.severi.overtime.data.Repository
+import fi.severi.overtime.data.Trakt
 import fi.severi.overtime.data.nowMillis
 import fi.severi.overtime.model.AudioAdjust
 import fi.severi.overtime.model.ChannelAdjust
@@ -113,7 +114,11 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
         repo, scope, sources,
         localFolders = { _settings.value.localFolders },
         localArtworkOnline = { _settings.value.localArtworkOnline },
+        trakt = repo.trakt,
     )
+
+    /** Trakt: Settings > Trakt, the watchlist row, and scrobbling movies and episodes. */
+    val trakt: Trakt get() = repo.trakt
 
     // Local files make the library useful even without an Xtream login.
     val hasLibrary: StateFlow<Boolean> = sources.map { true }
@@ -755,6 +760,7 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
     private fun trackProgress() = scope.launch {
         while (true) {
             delay(1_000)
+            scrobbleTick()
             val entry = playingEntry ?: continue
             val state = player.state.value
             val media = state.media ?: continue
@@ -785,6 +791,54 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
             }
             nextEpisode = null
         }
+    }
+
+    // ---- Trakt scrobbling --------------------------------------------------------------
+
+    /** What Trakt was last told about, with its progress then; null once it's been stopped. */
+    @kotlin.concurrent.Volatile private var scrobbled: WatchProgress? = null
+    private var scrobbledProgress = 0f
+    private var scrobblePlaying = false
+    private var scrobblePositionMs = 0L
+    private var scrobbleAt = 0L
+
+    /**
+     * Tells Trakt when the movie or episode starts, pauses, jumps (a seek) and is left, from the same
+     * one-second ticks that save progress. Channels are never sent.
+     */
+    private fun scrobbleTick() {
+        val entry = playingEntry
+        val state = player.state.value
+        val media = state.media
+        scrobbled?.let { previous ->
+            if (previous.key != entry?.key) {
+                trakt.onStopped(previous, scrobbledProgress)
+                scrobbled = null
+                scrobblePlaying = false
+            }
+        }
+        if (entry == null || media == null || awaitingStart || media.durationMs <= 0) return
+        val playing = state.playing && !state.paused && !state.ended
+        val progress = if (state.ended) 100f else media.positionMs * 100f / media.durationMs
+        val now = nowMillis()
+        val expected = scrobblePositionMs + (now - scrobbleAt)
+        val seeked = scrobblePlaying && playing && kotlin.math.abs(media.positionMs - expected) > SEEK_JUMP_MS
+        when {
+            playing && (!scrobblePlaying || seeked) -> trakt.onPlaying(entry, progress)
+            !playing && scrobblePlaying -> trakt.onPaused(entry, progress)
+        }
+        scrobbled = entry
+        scrobbledProgress = progress
+        scrobblePlaying = playing
+        scrobblePositionMs = media.positionMs
+        scrobbleAt = now
+    }
+
+    /** The app is closing: the last stop for what was playing (the caller limits the wait). */
+    suspend fun finishTrakt() {
+        val current = scrobbled ?: return
+        scrobbled = null
+        trakt.finish(current, scrobbledProgress)
     }
 
     /** Saves the playing title's position right away (before switching to something else, or on exit). */
@@ -1014,6 +1068,9 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
     }
 
     private companion object {
+        /** A position this far from where playback should be is a seek: Trakt hears a fresh start. */
+        const val SEEK_JUMP_MS = 15_000L
+
         /** How often the playing title's position is written to disk. */
         const val PROGRESS_SAVE_MS = 10_000L
 

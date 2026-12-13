@@ -52,6 +52,8 @@ import fi.severi.overtime.ui.contentColorFor
 import fi.severi.overtime.ui.isLightColor
 import fi.severi.overtime.ui.sidebarColorOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.jetbrains.skia.Image
 
@@ -174,6 +176,8 @@ private fun runApp() = application {
                     val placement = if (windowState.placement == WindowPlacement.Fullscreen) beforeFullscreen else windowState.placement
                     floating?.let { bounds -> vm.updateSettings { it.copy(window = bounds.copy(maximized = placement == WindowPlacement.Maximized)) } }
                 }
+                // Trakt hears that playback stopped (waiting at most a few seconds).
+                vm?.let { runBlocking { withTimeoutOrNull(3_000) { it.finishTrakt() } } }
                 vm?.shutdown()
                 exitApplication()
             },

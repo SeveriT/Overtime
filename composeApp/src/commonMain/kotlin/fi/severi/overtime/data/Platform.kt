@@ -33,3 +33,6 @@ expect fun startOfLocalDay(epochMillis: Long): Long
 
 /** Short local date such as "Sat 15 Nov". */
 expect fun formatDay(epochMillis: Long): String
+
+/** [text] without accents ("Amélie" -> "Amelie"), for comparing titles. */
+expect fun foldAccents(text: String): String

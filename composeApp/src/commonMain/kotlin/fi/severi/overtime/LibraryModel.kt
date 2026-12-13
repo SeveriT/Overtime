@@ -11,6 +11,7 @@ import fi.severi.overtime.model.SourceType
 import fi.severi.overtime.data.LOCAL_SOURCE
 import fi.severi.overtime.data.LocalIndex
 import fi.severi.overtime.data.LocalLibraryParser
+import fi.severi.overtime.data.Trakt
 import fi.severi.overtime.data.scanLocalFolders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,7 @@ class LibraryModel(
     private val sources: StateFlow<List<Source>>,
     private val localFolders: () -> List<String>,
     private val localArtworkOnline: () -> Boolean,
+    private val trakt: Trakt,
 ) {
     val visible = MutableStateFlow(false)
 
@@ -65,6 +67,13 @@ class LibraryModel(
     /** Status text while loading, null when idle. */
     val loading = MutableStateFlow<String?>(null)
     val error = MutableStateFlow<String?>(null)
+
+    /** The Trakt watchlist found in this library, newest added first; null when signed out or loading. */
+    val watchlist = MutableStateFlow<List<LibraryItem>?>(null)
+
+    /** Watchlist titles of this kind the library doesn't have. */
+    val watchlistMissing = MutableStateFlow<List<String>>(emptyList())
+    private var watchlistJob: Job? = null
 
     val selected = MutableStateFlow<LibraryItem?>(null)
     val movieDetails = MutableStateFlow<MovieDetails?>(null)
@@ -95,6 +104,9 @@ class LibraryModel(
             if (localIndex.value == null) scanLocal()
         } else if (categories.value.isEmpty()) {
             loadCategories()
+        } else if ((watchlist.value == null) == trakt.config.value.signedIn) {
+            // Signed in or out of Trakt since the library was last open.
+            loadWatchlist()
         }
     }
 
@@ -171,8 +183,39 @@ class LibraryModel(
         loadCategories()
     }
 
+    /**
+     * Finds the Trakt watchlist in the whole library of this kind (loaded once, as for search). [force]
+     * asks Trakt again instead of using the list it gave in the last few minutes.
+     */
+    fun loadWatchlist(force: Boolean = false) {
+        watchlistJob?.cancel()
+        val source = source()
+        if (source == null || localMode.value || !trakt.config.value.signedIn) {
+            watchlist.value = null
+            watchlistMissing.value = emptyList()
+            return
+        }
+        val forKind = kind.value
+        watchlistJob = scope.launch {
+            try {
+                val key = Triple(source.id, forKind, null)
+                val all = itemCache[key] ?: repo.libraryItems(source, forKind, null).also { itemCache[key] = it }
+                val matches = trakt.watchlistIn(source.id, forKind, all, force)
+                if (sourceId.value != source.id || kind.value != forKind) return@launch
+                watchlist.value = matches.flatMap { it.items }.distinctBy { it.id }
+                watchlistMissing.value = matches.filter { it.items.isEmpty() }
+                    .map { it.title.title + it.title.year?.let { year -> " ($year)" }.orEmpty() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error.value = "Trakt watchlist: ${e.message ?: e::class.simpleName}"
+            }
+        }
+    }
+
     /** Loads a home row's items unless they're already here or on the way. */
     fun ensureRow(categoryId: String) {
+        if (categoryId == WATCHLIST) return
         val source = source() ?: return
         val key = Triple(source.id, kind.value, categoryId)
         itemCache[key]?.let { list ->
@@ -301,6 +344,7 @@ class LibraryModel(
         val key = source.id to kind.value
         categoryCache[key]?.let {
             categories.value = it
+            loadWatchlist()
             return
         }
         categoriesJob?.cancel()
@@ -311,9 +355,13 @@ class LibraryModel(
                 categories.value = list
             }
         }
+        loadWatchlist()
     }
 
     private fun resetLists() {
+        watchlistJob?.cancel()
+        watchlist.value = null
+        watchlistMissing.value = emptyList()
         categories.value = emptyList()
         rows.value = emptyMap()
         categoryId.value = null
@@ -339,9 +387,11 @@ class LibraryModel(
     private fun filter(list: List<LibraryItem>, q: String) =
         list.filter { it.name.contains(q, ignoreCase = true) }.take(MAX_RESULTS)
 
-    private companion object {
-        const val MAX_RESULTS = 500
-        const val MAX_PARALLEL_ROWS = 3
-        const val ART_LOOKUPS_AT_ONCE = 4
+    companion object {
+        /** categoryId of the Trakt watchlist row (See all opens it like a category). */
+        const val WATCHLIST = "overtime:trakt-watchlist"
+        private const val MAX_RESULTS = 500
+        private const val MAX_PARALLEL_ROWS = 3
+        private const val ART_LOOKUPS_AT_ONCE = 4
     }
 }

@@ -37,6 +37,9 @@ class Repository(private val store: FileStore) {
 
     val dataDirectory: String get() = store.directory
 
+    /** Trakt watchlist and scrobbling (its own file, trakt.json). */
+    val trakt = Trakt(store)
+
     fun setUserAgent(userAgent: String) {
         client.close()
         client = createHttpClient(userAgent)

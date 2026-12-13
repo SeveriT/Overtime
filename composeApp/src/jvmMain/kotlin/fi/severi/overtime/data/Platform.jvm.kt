@@ -66,3 +66,8 @@ private val dayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MM
 
 actual fun formatDay(epochMillis: Long): String =
     dayFormat.format(Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()))
+
+private val combiningMarks = Regex("""\p{Mn}+""")
+
+actual fun foldAccents(text: String): String =
+    java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD).replace(combiningMarks, "")

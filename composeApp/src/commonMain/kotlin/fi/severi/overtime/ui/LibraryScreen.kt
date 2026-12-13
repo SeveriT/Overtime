@@ -92,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fi.severi.overtime.AppViewModel
+import fi.severi.overtime.LibraryModel
 import fi.severi.overtime.data.PosterArt
 import fi.severi.overtime.data.nowMillis
 import fi.severi.overtime.model.AppSettings
@@ -167,6 +168,8 @@ fun LibraryScreen(vm: AppViewModel) {
         return movieProgress["m:$source:${item.id}"]
     }
     val localMode by library.localMode.collectAsState()
+    val watchlist by library.watchlist.collectAsState()
+    val watchlistMissing by library.watchlistMissing.collectAsState()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxSize()) {
@@ -201,11 +204,12 @@ fun LibraryScreen(vm: AppViewModel) {
                                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to all rows")
                                     }
                                     Text(
-                                        categories.firstOrNull { it.id == id }?.name.orEmpty(),
+                                        if (id == LibraryModel.WATCHLIST) "Trakt watchlist"
+                                        else categories.firstOrNull { it.id == id }?.name.orEmpty(),
                                         style = MaterialTheme.typography.titleLargeEmphasized,
                                     )
                                 }
-                                val list = rows[id]
+                                val list = if (id == LibraryModel.WATCHLIST) watchlist else rows[id]
                                 when {
                                     list == null -> Unit
                                     list.isEmpty() -> LibraryEmpty("This category is empty.")
@@ -215,7 +219,10 @@ fun LibraryScreen(vm: AppViewModel) {
                         }
                         categories.isEmpty() && loading == null && error == null ->
                             LibraryEmpty("This provider has no ${kind.label.lowercase()}.")
-                        else -> LibraryHome(vm, style, categories.map { it.id to it.name }, rows, continueWatching, selected, ::progressOf)
+                        else -> LibraryHome(
+                            vm, style, categories.map { it.id to it.name }, rows, continueWatching, selected, ::progressOf,
+                            watchlist, watchlistMissing,
+                        )
                     }
                     // A movie or episode keeps playing while browsing, in a small floating player.
                     val vod by vm.currentVod.collectAsState()
@@ -455,6 +462,8 @@ private fun LibraryHome(
     continueWatching: List<WatchProgress>,
     selected: LibraryItem?,
     progressOf: (LibraryItem) -> WatchProgress?,
+    watchlist: List<LibraryItem>?,
+    watchlistMissing: List<String>,
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         if (continueWatching.isNotEmpty()) {
@@ -474,6 +483,39 @@ private fun LibraryHome(
                             }
                         }
                         RowScrollArrows(rowState, viewportWidth = { rowState.layoutInfo.viewportSize.width })
+                    }
+                }
+            }
+        }
+        // Trakt: the watchlist titles this provider has, right after Continue watching.
+        if (watchlist != null && (watchlist.isNotEmpty() || watchlistMissing.isNotEmpty())) {
+            item(key = LibraryModel.WATCHLIST) {
+                RowSection(
+                    title = "Trakt watchlist",
+                    onSeeAll = if (watchlist.size > 1) ({ vm.library.openCategory(LibraryModel.WATCHLIST) }) else null,
+                ) {
+                    if (watchlist.isNotEmpty()) {
+                        val rowState = rememberLazyListState()
+                        Box(Modifier.fillMaxWidth()) {
+                            LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(watchlist.take(ROW_ITEMS), key = { "${it.kind}:${it.id}" }) { item ->
+                                    PosterCard(item, style, selected = item.id == selected?.id, progress = progressOf(item)) {
+                                        vm.library.select(item)
+                                    }
+                                }
+                            }
+                            RowScrollArrows(rowState, viewportWidth = { rowState.layoutInfo.viewportSize.width })
+                        }
+                    }
+                    if (watchlistMissing.isNotEmpty()) {
+                        Text(
+                            "Not in this library: " + watchlistMissing.joinToString(", "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
                     }
                 }
             }
