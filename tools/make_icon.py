@@ -1,11 +1,12 @@
 """Generates the Overtime app icon for the Windows app (master PNG, window icon PNG, multi-size ICO) and,
 optionally, the Android app's launcher icon layers.
 
-Design (2026-12-06): Next Player's rounded play triangle, hollow (a smaller copy cut out of its middle), in near
-black (#0A0A0B) on a wavy "cookie" shape (the outline of the Android Studio app icon, its waves made a little
-shallower) in light blue (#8AD0F2), with a soft light glow behind the triangle, a flat "long shadow" running from the triangle at 45 degrees to the edge, and a
-faint drop shadow under the whole shape. Both apps share this look; on Android the shape sits on a transparent
-background, so launchers show the waves instead of cropping them into their own mask.
+Design (2026-12-13): Next Player's rounded play triangle, hollow (a smaller copy cut out of its middle), in near
+black (#0A0A0B) on a circle with a light-to-deeper blue gradient (#B4E3F9 top-left to #5EB6E6 bottom-right),
+a soft light glow behind the triangle, and the triangle raised off the surface: a soft shadow below-right of
+it and a lit top-left edge, over the flat long shadow at 45 degrees. The circle casts a soft drop shadow. Both apps share this look; on Android the
+circle sits on a transparent background. (Until 2026-12-13: a flat #8AD0F2 wavy "cookie" shape traced from the
+Android Studio icon, with a flat long shadow; set CIRCLE = False and RAISED = False for that look.)
 
 Symbols in tools/symbols: play_rounded_108px.svg (Next Player's launcher glyph, GPL-3.0 like the Android app)
 and wavy_outline_128px.svg (the outline traced from the Android Studio icon).
@@ -26,7 +27,11 @@ ICON_DIR = ROOT / "composeApp" / "icons"
 RES_DIR = ROOT / "composeApp" / "src" / "jvmMain" / "resources"
 SYMBOLS = Path(__file__).resolve().parent / "symbols"
 
-BACKGROUND = (0x8A, 0xD0, 0xF2)  # light blue (#8AD0F2), chosen by the user
+BACKGROUND = (0x8A, 0xD0, 0xF2)  # light blue (#8AD0F2): the flat colour of the old wavy icon
+GRADIENT = ((0xB4, 0xE3, 0xF9), (0x5E, 0xB6, 0xE6))  # top-left, bottom-right of the circle (None: flat)
+CIRCLE = True                 # a plain circle; False draws the wavy Android Studio outline
+RAISED = True                 # the triangle raised with a soft shadow and a lit edge
+LONG_SHADOW = True            # the flat long shadow at 45 degrees (kept with the raised look, as the user asked)
 GLYPH = (0x0A, 0x0A, 0x0B)       # near black (#0A0A0B)
 
 ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
@@ -53,6 +58,20 @@ LONG_SHADOW_FADE = 0.75       # share of the opacity lost by the bottom-right co
 # The shape's own drop shadow, as in the Android Studio icon: the same shape in 20 % black, 1.17/128 lower.
 DROP_OPACITY = 0.2
 DROP_OFFSET = 1.171 / 128
+
+# Raised triangle and soft drop shadow (shares of the icon width): mockup "E" turned down to 55 % (option "B",
+# 2026-12-13), so it's only a little 3D.
+CIRCLE_SHARE = 0.98            # the circle's diameter as a share of the shape box (0.94 until the user asked for bigger)
+SOFT_DROP_OFFSET = 0.0192
+SOFT_DROP_BLUR = 0.0146
+SOFT_DROP_OPACITY = 0.2825
+RAISE_OFFSET = (0.0077, 0.0121)
+RAISE_BLUR = 0.0077
+RAISE_OPACITY = 0.2475
+EDGE_COLOUR = (0x6A, 0x7A, 0x88)
+EDGE_WIDTH = 0.0044
+EDGE_BLUR = 0.003
+EDGE_OPACITY = 0.495
 
 # ---- tiny SVG path reader (M L H V Q T C S Z, absolute and relative) -------------------
 
@@ -175,6 +194,11 @@ def _fill(points, s, box, centre, dx=0.0, dy=0.0, height=False):
 
 
 def _shape_mask(s, box, dy=0.0):
+    if CIRCLE:
+        r = box * CIRCLE_SHARE / 2
+        mask = Image.new("L", (s, s), 0)
+        ImageDraw.Draw(mask).ellipse([s / 2 - r, s / 2 - r + dy, s / 2 + r, s / 2 + r + dy], fill=255)
+        return mask
     x0, x1, y0, y1 = _bounds(OUTLINE)
     return _fill(OUTLINE, s, box, ((x0 + x1) / 2, (y0 + y1) / 2), dy=dy)
 
@@ -233,13 +257,31 @@ def _paint(img, colour, alpha):
     img.paste(Image.new("RGBA", img.size, colour + (255,)), (0, 0), alpha)
 
 
+def _gradient(s, icon):
+    """GRADIENT across the icon's square (top-left light, bottom-right deep), centred on an s x s canvas."""
+    n = max(1, round(icon))
+    ramp = Image.linear_gradient("L").resize((n, n)).rotate(45, expand=False)
+    light, deep = GRADIENT
+    face = Image.composite(Image.new("RGBA", (n, n), deep + (255,)), Image.new("RGBA", (n, n), light + (255,)), ramp)
+    out = Image.new("RGBA", (s, s), deep + (255,))
+    out.paste(face, (round((s - n) / 2), round((s - n) / 2)))
+    return out
+
+
 def _draw(s, icon):
     """The whole icon, [icon] px wide, centred on a transparent s x s canvas."""
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     box = icon * SHAPE_SHARE
     shape = _shape_mask(s, box)
-    _paint(img, (0, 0, 0), _scaled(_shape_mask(s, box, dy=DROP_OFFSET * box), DROP_OPACITY))
-    _paint(img, BACKGROUND, shape)
+    if RAISED:
+        drop = _shape_mask(s, box, dy=SOFT_DROP_OFFSET * icon).filter(ImageFilter.GaussianBlur(icon * SOFT_DROP_BLUR))
+        _paint(img, (0, 0, 0), _scaled(drop, SOFT_DROP_OPACITY))
+    else:
+        _paint(img, (0, 0, 0), _scaled(_shape_mask(s, box, dy=DROP_OFFSET * box), DROP_OPACITY))
+    if GRADIENT:
+        img.paste(_gradient(s, icon), (0, 0), shape)
+    else:
+        _paint(img, BACKGROUND, shape)
 
     glow = Image.new("L", (s, s), 0)
     r = icon * GLOW_RADIUS
@@ -247,11 +289,22 @@ def _draw(s, icon):
     glow = _scaled(glow.filter(ImageFilter.GaussianBlur(icon * GLOW_BLUR)), GLOW_OPACITY)
     _paint(img, (255, 255, 255), ImageChops.multiply(glow, shape))
 
-    # The long shadow comes from the solid triangle and stays out of the hole, which shows the plain shape
     solid, hole = _play_masks(s, icon * PLAY_SHARE)
-    shadow = _scaled(ImageChops.multiply(_long_shadow(solid, s), _diagonal_fade(s)), LONG_SHADOW_OPACITY)
-    _paint(img, (0, 0, 0), ImageChops.subtract(ImageChops.multiply(shadow, shape), hole))
-    _paint(img, GLYPH, ImageChops.subtract(solid, hole))
+    glyph = ImageChops.subtract(solid, hole)
+    if LONG_SHADOW:
+        # The long shadow comes from the solid triangle and stays out of the hole, which shows the plain shape
+        shadow = _scaled(ImageChops.multiply(_long_shadow(solid, s), _diagonal_fade(s)), LONG_SHADOW_OPACITY)
+        _paint(img, (0, 0, 0), ImageChops.subtract(ImageChops.multiply(shadow, shape), hole))
+    if RAISED:
+        # The triangle sits on the surface: a soft shadow below-right of it, then a lit top-left edge.
+        dx, dy = RAISE_OFFSET
+        raised = _shifted(glyph, icon * dx, icon * dy).filter(ImageFilter.GaussianBlur(icon * RAISE_BLUR))
+        _paint(img, (0, 0, 0), _scaled(ImageChops.multiply(raised, shape), RAISE_OPACITY))
+        _paint(img, GLYPH, glyph)
+        edge = ImageChops.subtract(glyph, _shifted(glyph, icon * EDGE_WIDTH, icon * EDGE_WIDTH))
+        _paint(img, EDGE_COLOUR, _scaled(edge.filter(ImageFilter.GaussianBlur(icon * EDGE_BLUR)), EDGE_OPACITY))
+    else:
+        _paint(img, GLYPH, glyph)
     return img
 
 
@@ -267,7 +320,7 @@ def write_windows():
     RES_DIR.mkdir(parents=True, exist_ok=True)
 
     render(1024).save(ICON_DIR / "overtime.png")
-    render(256).save(RES_DIR / "overtime_icon.png")
+    render(512).save(RES_DIR / "overtime_icon.png")  # window + taskbar icon; 512 px stays sharp on high-DPI screens
 
     images = [render(size) for size in ICO_SIZES]
     images[-1].save(
@@ -280,9 +333,9 @@ def write_windows():
 
 # ---- Android launcher icon ------------------------------------------------------------
 
-# Adaptive icon layers are 108 dp; launchers show at most the middle 72 dp through their mask. The wavy
+# Adaptive icon layers are 108 dp; launchers show at most the middle 72 dp through their mask. The
 # shape is drawn whole in the foreground on a transparent background, ICON_DP wide, so it fits inside every
-# common mask (circle, squircle, rounded square) and keeps its waves.
+# common mask (circle, squircle, rounded square).
 ADAPTIVE_DP = 108
 ICON_DP = 70
 DENSITIES = {"mdpi": 1.0, "hdpi": 1.5, "xhdpi": 2.0, "xxhdpi": 3.0, "xxxhdpi": 4.0}
