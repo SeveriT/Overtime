@@ -97,3 +97,7 @@ Defaults; every shortcut can be changed in Settings → Keyboard shortcuts.
 
 Settings, sources, watch progress and cached playlists and guides live in `%APPDATA%\Overtime`.
 The live rewind buffer is kept in `%TEMP%\overtime-timeshift` while a channel plays and deleted afterwards.
+
+## License
+
+GNU General Public License v3.0. See [LICENSE](LICENSE).
