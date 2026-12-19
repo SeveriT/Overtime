@@ -26,6 +26,7 @@ IPTV player for Windows, built with Kotlin, Compose Multiplatform (Material 3 Ex
 - Poster size options (small, medium, large)
 - Mini player while browsing
 - Local files: your own movies and series from folders, with artwork
+- Trakt: your watchlist as a row, plus scrobbling and watched history (sign in with your own Trakt API app in Settings)
 
 ### Player
 - Smooth 4K playback
