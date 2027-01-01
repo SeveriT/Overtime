@@ -64,9 +64,6 @@ class VlcPlayer(
     initialAudio: AudioAdjust = AudioAdjust(),
 ) : VideoPlayer {
     // Replaced together when the subtitle style changes (VLC reads it only at start-up).
-    /** The bundled VLC has no plugin cache yet: the first factory has VLC write one. */
-    private var buildPluginCache = false
-
     @Volatile private var factory: MediaPlayerFactory
     @Volatile private var player: EmbeddedMediaPlayer
 
@@ -179,7 +176,7 @@ class VlcPlayer(
 
         override fun paused(mediaPlayer: MediaPlayer) {
             if (runningSince != 0L) {
-                playedBeforeMs += System.currentTimeMillis() - runningSince
+                playedBeforeMs = playedMs()
                 runningSince = 0L
             }
             _state.update { it.copy(paused = true) }
@@ -215,18 +212,15 @@ class VlcPlayer(
     }
 
     init {
-        buildPluginCache = useBundledVlc()
-        if (buildPluginCache) fi.severi.overtime.StartupLog.note("VLC plugin cache built")
-        check(NativeDiscovery().discover()) {
-            "VLC was not found. Install VLC 3 (64-bit) from videolan.org, or use the Overtime download that includes it."
+        useInstalledVlc()
+        if (!NativeDiscovery().discover()) {
+            throw VlcMissingException("VLC on this PC could not be loaded. Install VLC 3 (64-bit) again, then try again.")
         }
         factory = newFactory(subtitleStyle)
         player = newPlayer(factory)
     }
 
     private fun newFactory(style: SubtitleStyle): MediaPlayerFactory {
-        val cacheArgs = if (buildPluginCache) listOf("--reset-plugins-cache") else emptyList()
-        buildPluginCache = false
         // Loudness levelling: VLC's volume normaliser, which pulls loud parts (adverts, explosions) down
         // towards the level of quiet ones; the buffer is ~0.5 s so it reacts without pumping.
         val levellingArgs = if (audioAdjust.levelling) {
@@ -235,7 +229,7 @@ class VlcPlayer(
             emptyList()
         }
         return MediaPlayerFactory(
-            *(listOf("--no-video-title-show", "--quiet") + cacheArgs + levellingArgs + style.vlcArgs()).toTypedArray(),
+            *(listOf("--no-video-title-show", "--quiet") + levellingArgs + style.vlcArgs()).toTypedArray(),
         )
     }
 
@@ -396,7 +390,38 @@ class VlcPlayer(
 
     private fun playedMs(): Long {
         val since = runningSince
-        return playedBeforeMs + if (since != 0L) System.currentTimeMillis() - since else 0L
+        return playedBeforeMs + if (since != 0L) ((System.currentTimeMillis() - since) * speed).toLong() else 0L
+    }
+
+    /** VLC's playback rate. Back to 1 whenever a new input starts. */
+    @Volatile private var speed = 1f
+
+    override fun setSpeed(speed: Float): Boolean {
+        synchronized(sessionLock) {
+            if (speed == 1f) {
+                resetSpeed()
+                return true
+            }
+            val s = _state.value
+            if (!s.playing || s.paused || s.ended || s.error != null) return false
+            // A channel can only catch up on what's recorded; at the live edge there's nothing ahead.
+            if (if (recorder != null) s.timeshift?.isLive != false else !onDemand) return false
+            applySpeed(speed)
+            return true
+        }
+    }
+
+    private fun resetSpeed() {
+        if (speed != 1f) applySpeed(1f)
+    }
+
+    private fun applySpeed(speed: Float) {
+        // What's played so far went by at the old speed.
+        playedBeforeMs = playedMs()
+        if (runningSince != 0L) runningSince = System.currentTimeMillis()
+        this.speed = speed
+        player.controls().setRate(speed)
+        _state.update { it.copy(speed = speed) }
     }
 
     private fun playDirect(url: String, networkCachingMs: Int, userAgent: String, startMs: Long = 0) {
@@ -445,6 +470,7 @@ class VlcPlayer(
      * [preferLater]), so the picture appears straight away. Caller holds [sessionLock].
      */
     private fun startAt(rec: TimeshiftRecorder, target: Long, preferLater: Boolean = false) {
+        resetSpeed()
         val offset = rec.keyframeNear(target, preferLater, limit = rec.offsetAt(rec.liveWall - cushionMs))
         if (player.status().isPlaying) pendingTracks = player.audio().track() to player.subpictures().track()
         media?.let {
@@ -469,6 +495,8 @@ class VlcPlayer(
     @Volatile private var shownSpan = 0L
 
     private fun publish(rec: TimeshiftRecorder) {
+        // Sped up all the way to the live edge: normal speed again before the recording runs out.
+        if (speed != 1f && mediaStartWall + playedMs() >= rec.liveWall - cushionMs) setSpeed(1f)
         val start = rec.earliestWall
         val dataEdge = max(start, rec.liveWall)
         // HLS data lands a whole segment at a time, so the recorded edge moves in steps. Show the live edge
@@ -577,6 +605,7 @@ class VlcPlayer(
     override fun play(url: String, networkCachingMs: Int, userAgent: String, rewindBufferMs: Long, startMs: Long, onDemand: Boolean) {
         synchronized(sessionLock) {
             endSession()
+            resetSpeed()
             this.onDemand = onDemand
             lastPlay = PlayRequest(url, networkCachingMs, userAgent)
             subtitleCheckPending = onDemand && subtitleLanguage != null
@@ -612,6 +641,7 @@ class VlcPlayer(
     override fun stop() {
         synchronized(sessionLock) {
             endSession()
+            resetSpeed()
             lastPlay = null
         }
         player.controls().stop()
@@ -682,6 +712,7 @@ class VlcPlayer(
             val tracks = if (wasRunning) player.audio().track() to player.subpictures().track() else null
             val position = s.media?.positionMs ?: 0L
             val wall = s.timeshift?.position
+            resetSpeed()
 
             val oldPlayer = player
             val oldFactory = factory
@@ -790,16 +821,9 @@ private fun PictureAdjust.toColorMatrix(): ColorMatrix {
     }
 }
 
-/**
- * The app ships libVLC in its resources ("vlc", see composeApp/build.gradle.kts), so VLC needn't be
- * installed. vlcj looks in jna.library.path before the installed VLC, so the bundled copy wins.
- */
-private fun useBundledVlc(): Boolean {
-    val resources = System.getProperty("compose.application.resources.dir") ?: return false
-    val dir = java.io.File(resources, "vlc").takeIf { java.io.File(it, "libvlc.dll").isFile } ?: return false
+/** Points vlcj at the VLC installed on this PC (it looks in jna.library.path first). */
+private fun useInstalledVlc() {
+    if (!System.getProperty("os.name").orEmpty().startsWith("Windows")) return
     val existing = System.getProperty("jna.library.path")
-    System.setProperty("jna.library.path", listOfNotNull(dir.absolutePath, existing).joinToString(java.io.File.pathSeparator))
-    // VLC loads every plugin to learn what it does unless plugins.dat lists them. The cache records file
-    // times, which unzipping changes, so none is shipped: VLC writes it on the first start (~0.2 s).
-    return !java.io.File(dir, "plugins/plugins.dat").isFile
+    System.setProperty("jna.library.path", listOfNotNull(VlcInstall.find().path, existing).joinToString(File.pathSeparator))
 }

@@ -26,6 +26,7 @@ IPTV player for Windows, built with Kotlin, Compose Multiplatform (Material 3 Ex
 - Poster size options (small, medium, large)
 - Mini player while browsing
 - Local files: your own movies and series from folders, with artwork
+- Open video files from Windows or straight from your browser's downloads with "Open with"
 - Trakt: your watchlist as a row, plus scrobbling and watched history (sign in with your own Trakt API app in Settings)
 
 ### Player
@@ -36,6 +37,7 @@ IPTV player for Windows, built with Kotlin, Compose Multiplatform (Material 3 Ex
 - Picture settings: brightness, contrast and saturation
 - Sound settings: audio delay for lip sync, loudness levelling, and bass, voice and treble
 - Stream info: resolution, frame rate, codec, bitrate and more, with copy stream URL
+- Hold Space to speed up, from 1x to 3x
 - Fullscreen and customisable keyboard shortcuts
 - Picture-in-picture: a small always-on-top window you can move and resize, with play/pause, channel, mute and fit-to-video controls; minimising the window while something plays switches to it
 
@@ -48,26 +50,30 @@ IPTV player for Windows, built with Kotlin, Compose Multiplatform (Material 3 Ex
 ## Requirements
 
 - Windows 10/11, 64-bit
-- Nothing else: libVLC comes with the app
-- To build: JDK 17 or newer and [VLC 3.x 64-bit](https://www.videolan.org/) installed (its libVLC is bundled into the app)
+- [VLC 3.x 64-bit](https://www.videolan.org/vlc/download-windows.html) installed; Overtime finds it on its own
+- To build: JDK 17 or newer, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for the setup .exe
 
 ## Build & run
 
 ```powershell
 .\gradlew :composeApp:run          # run from sources
 .\gradlew :composeApp:jvmTest      # unit tests
-.\gradlew :composeApp:packageMsi   # installer in composeApp\build\compose\binaries\main\msi
+.\gradlew :composeApp:packageSetup # setup .exe in installer\output
 ```
 
-### Install with shortcuts
+### Build and install
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-This builds a standalone copy, installs it to `%LOCALAPPDATA%\Programs\Overtime` and creates
-`Overtime` shortcuts on the desktop and in the Start Menu, so it also shows up in Windows search.
-Run it again after pulling changes to update; it closes a running copy first.
+This builds the setup `.exe` and runs it silently. It installs Overtime for the current user to
+`%LOCALAPPDATA%\Programs\Overtime`, with desktop and Start menu shortcuts. Run it again after pulling
+changes to update; it closes a running copy first. Uninstall from Windows Settings → Apps; your settings are kept.
+
+Setup also lists Overtime under "Open with" for video files. To have downloads and double-clicked videos
+always open in Overtime, choose it in Windows Settings → Apps → Default apps. With the portable version,
+right-click a video → Open with → Choose another app → Choose an app on your PC, and pick `Overtime.exe`.
 
 ## Keyboard shortcuts
 
@@ -75,7 +81,7 @@ Defaults; every shortcut can be changed in Settings → Keyboard shortcuts.
 
 | Key | Action |
 | --- | --- |
-| Space | Pause / resume |
+| Space | Pause / resume; hold to speed up (movies, episodes, and channels while behind live) |
 | ← / → | Previous / next channel; skip 10 s while a movie or episode plays |
 | Shift + ← / → | Rewind / forward 10 s on live TV |
 | End | Back to live |

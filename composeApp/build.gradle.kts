@@ -43,35 +43,19 @@ kotlin {
     }
 }
 
-/**
- * libVLC is bundled so Overtime works without VLC installed: copied from the VLC 3 (64-bit) on the
- * build machine (`-PvlcDir=...` to use another), minus its own Qt interface. VLC's plugin cache records
- * file times, which zipping and copying change, so none is shipped: VLC writes it on the first start.
- */
-val vlcSource = providers.gradleProperty("vlcDir").orElse("C:/Program Files/VideoLAN/VLC")
-val bundledVlcRoot = layout.buildDirectory.dir("vlc-resources")
-val bundleVlc by tasks.registering(Sync::class) {
-    val source = vlcSource.get()
-    from(source) {
-        include("libvlc.dll", "libvlccore.dll", "COPYING.txt", "README.txt", "plugins/**")
-        exclude("plugins/gui/**", "plugins/plugins.dat")
-    }
-    into(bundledVlcRoot.map { it.dir("windows/vlc") })
-    doFirst { require(File(source, "libvlc.dll").isFile) { "VLC 3 (64-bit) not found in $source; pass -PvlcDir=..." } }
-}
+val appVersion = "1.0.0"
 
 compose.desktop {
     application {
         mainClass = "fi.severi.overtime.MainKt"
 
         nativeDistributions {
-            appResourcesRootDir.set(bundledVlcRoot)
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             // jdk.accessibility isn't found by suggestRuntimeModules, but without it the app exits
             // silently at startup since the material3 Expressive upgrade.
             modules("java.instrument", "java.management", "jdk.unsupported", "java.xml", "jdk.accessibility")
             packageName = "Overtime"
-            packageVersion = "0.15.0"
+            packageVersion = appVersion
             description = "IPTV player"
             vendor = "Severi"
             windows {
@@ -85,4 +69,14 @@ compose.desktop {
     }
 }
 
-tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(bundleVlc) }
+/** The setup .exe (installer/overtime.iss), written to installer/output. Needs Inno Setup 6. */
+val packageSetup by tasks.registering(Exec::class) {
+    group = "compose desktop"
+    description = "Builds Overtime's setup .exe with Inno Setup."
+    dependsOn("createDistributable")
+    val compiler = listOf("LOCALAPPDATA" to "Programs/Inno Setup 6", "ProgramFiles(x86)" to "Inno Setup 6", "ProgramFiles" to "Inno Setup 6")
+        .mapNotNull { (variable, folder) -> System.getenv(variable)?.let { File(it, "$folder/ISCC.exe") } }
+        .firstOrNull { it.isFile }
+        ?: throw GradleException("Inno Setup 6 not found. Install it with: winget install JRSoftware.InnoSetup")
+    commandLine(compiler.path, "/Qp", "/DAppVersion=$appVersion", rootProject.file("installer/overtime.iss").path)
+}

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -251,6 +252,28 @@ fun PlayerPane(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp),
         ) {
             VolumeFlyout(vm, volume = volume, muted = state.muted)
+        }
+
+        // Speeding up, for as long as the play / pause key is held.
+        AnimatedVisibility(
+            visible = state.speed != 1f,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).padding(24.dp),
+        ) {
+            // Holds the speed while fading out.
+            val shownSpeed = remember { mutableStateOf(state.speed) }
+            if (state.speed != 1f) shownSpeed.value = state.speed
+            FloatingPill {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Default.FastForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(formatSpeed(shownSpeed.value), style = MaterialTheme.typography.labelLargeEmphasized)
+                }
+            }
         }
 
         // While watching delayed with the controls hidden, keep the delay visible.

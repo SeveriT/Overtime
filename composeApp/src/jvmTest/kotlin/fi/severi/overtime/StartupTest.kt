@@ -36,7 +36,40 @@ class StartupTest {
     }
 
     @Test
-    fun resumesLastChannelOnStartup() {
+    fun resumesLastChannelOnStartup() = withSavedChannel { _, channel ->
+        val player = FakePlayer()
+        val vm = AppViewModel(Repository(FileStore()), player)
+        assertEquals(channel, vm.currentChannel.value)
+        assertEquals(listOf(channel.url), player.played)
+        vm.shutdown()
+    }
+
+    @Test
+    fun fileOpenedFromWindowsPlaysInsteadOfLastChannel() = withSavedChannel { dir, _ ->
+        val movie = File(dir, "Heat.1995.1080p.mkv").apply { writeText("x") }
+        val player = FakePlayer()
+        val vm = AppViewModel(Repository(FileStore()), player, openFile = movie.path)
+        assertEquals(null, vm.currentChannel.value)
+        assertEquals("Heat", vm.currentVod.value?.title)
+        assertEquals(listOf(movie.absolutePath), player.played)
+
+        // Opened while running, and an episode this time.
+        val episode = File(dir, "Dark.S01E02.mkv").apply { writeText("x") }
+        assertEquals(true, vm.openFile(episode.path))
+        assertEquals("Dark", vm.currentVod.value?.title)
+        assertEquals(episode.absolutePath, player.played.last())
+        vm.shutdown()
+    }
+
+    @Test
+    fun missingFileStillResumesLastChannel() = withSavedChannel { dir, channel ->
+        val player = FakePlayer()
+        val vm = AppViewModel(Repository(FileStore()), player, openFile = File(dir, "gone.mkv").path)
+        assertEquals(channel, vm.currentChannel.value)
+        vm.shutdown()
+    }
+
+    private fun withSavedChannel(test: (File, Channel) -> Unit) {
         val dir = Files.createTempDirectory("overtime-startup").toFile()
         try {
             val json = Json { encodeDefaults = true }
@@ -48,11 +81,7 @@ class StartupTest {
             File(dir, "settings.json").writeText(json.encodeToString(AppSettings.serializer(), AppSettings(lastChannelId = channel.id, lastSourceId = "src", refreshOnLaunch = false)))
             System.setProperty("overtime.dataDir", dir.absolutePath)
 
-            val player = FakePlayer()
-            val vm = AppViewModel(Repository(FileStore()), player)
-            assertEquals(channel, vm.currentChannel.value)
-            assertEquals(listOf(channel.url), player.played)
-            vm.shutdown()
+            test(dir, channel)
         } finally {
             System.clearProperty("overtime.dataDir")
             dir.deleteRecursively()

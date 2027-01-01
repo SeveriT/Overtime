@@ -62,9 +62,10 @@ fun App(vm: AppViewModel) {
         var showSettings by remember { mutableStateOf(false) }
 
         // First launch: nothing configured yet, open the sources dialog straight away. Someone who only
-        // watches their own files (local folders, no playlists) isn't asked every time.
+        // watches their own files (local folders, no playlists) isn't asked every time, nor is someone who
+        // opened a video file with Overtime.
         val nothingSetUp = sources.isEmpty() && settings.localFolders.isEmpty()
-        LaunchedEffect(nothingSetUp) { if (nothingSetUp) showSources = true }
+        LaunchedEffect(nothingSetUp) { if (nothingSetUp && !vodPlaying) showSources = true }
 
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (libraryVisible) {

@@ -34,6 +34,8 @@ object TitleBar {
     private interface User32Api : Library {
         fun ShowWindow(hwnd: Pointer, command: Int): Boolean
         fun SetForegroundWindow(hwnd: Pointer): Boolean
+        fun IsIconic(hwnd: Pointer): Boolean
+        fun AllowSetForegroundWindow(processId: Int): Boolean
     }
 
     private const val SW_RESTORE = 9
@@ -43,16 +45,21 @@ object TitleBar {
         else runCatching { Native.load("user32", User32Api::class.java) }.getOrNull()
     }
 
+    /** Lets the process [pid] bring its window to the front; only the program in front can pass that on. */
+    fun allowForeground(pid: Long) {
+        runCatching { user32?.AllowSetForegroundWindow(pid.toInt()) }
+    }
+
     /**
-     * Brings a minimised window back the way clicking its taskbar button does: to its maximised or normal
+     * Puts the window in front of others. A minimised one comes back the way clicking its taskbar button does: to its maximised or normal
      * size, whichever it had. (Restoring it through Java can leave a maximised window un-maximised at its
      * maximised bounds, with the title bar above the screen.) Returns false if that isn't available.
      */
-    fun restoreMinimized(window: Window): Boolean {
+    fun bringToFront(window: Window): Boolean {
         val api = user32 ?: return false
         return runCatching {
             val hwnd = Native.getWindowPointer(window) ?: return false
-            api.ShowWindow(hwnd, SW_RESTORE)
+            if (api.IsIconic(hwnd)) api.ShowWindow(hwnd, SW_RESTORE)
             api.SetForegroundWindow(hwnd)
             true
         }.getOrDefault(false)

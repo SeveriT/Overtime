@@ -13,7 +13,7 @@ enum class ShortcutGroup { PLAYER, GUIDE }
 
 /** Every keyboard action, with its default keys. The user's own keys are kept in AppSettings.shortcuts. */
 enum class Shortcut(val label: String, val group: ShortcutGroup, val defaults: List<KeyCombo>) {
-    PLAY_PAUSE("Play / pause", ShortcutGroup.PLAYER, listOf(combo(Key.Spacebar))),
+    PLAY_PAUSE("Play / pause (hold to speed up)", ShortcutGroup.PLAYER, listOf(combo(Key.Spacebar))),
     PREVIOUS("Previous channel (10 s back in movies)", ShortcutGroup.PLAYER, listOf(combo(Key.DirectionLeft))),
     NEXT("Next channel (10 s forward in movies)", ShortcutGroup.PLAYER, listOf(combo(Key.DirectionRight))),
     CHANNEL_UP("Previous channel", ShortcutGroup.PLAYER, listOf(combo(Key.PageUp))),

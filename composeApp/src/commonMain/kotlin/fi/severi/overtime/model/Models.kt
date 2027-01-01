@@ -108,6 +108,9 @@ enum class GroupSort(val label: String) {
     SIZE("Most channels"),
 }
 
+/** Speeds to choose from for holding the play / pause key. */
+val HOLD_SPEEDS = 1f..3f
+
 @Serializable
 data class AppSettings(
     val userAgent: String = "VLC/3.0.24 LibVLC/3.0.24",
@@ -131,6 +134,8 @@ data class AppSettings(
     val autoplayNext: Boolean = true,
     /** Up next appears this long before an episode ends, roughly when its end credits start. */
     val upNextLead: UpNextLead = UpNextLead.S45,
+    /** Playback speed while the play / pause key is held, within [HOLD_SPEEDS]; 1 turns that off. */
+    val holdSpeed: Float = 2f,
     // Library poster cards
     val posterWidth: PosterWidth = PosterWidth.LARGE,
     val posterCorners: PosterCorners = PosterCorners.CLASSIC,

@@ -77,6 +77,8 @@ data class PlayerState(
     val media: MediaProgress? = null,
     /** An on-demand file played to the end. */
     val ended: Boolean = false,
+    /** Playback speed; above 1 while the play / pause key is held. */
+    val speed: Float = 1f,
 )
 
 interface VideoPlayer {
@@ -97,6 +99,12 @@ interface VideoPlayer {
     )
     fun stop()
     fun togglePause()
+
+    /**
+     * Plays at [speed] (1 = normal) until changed or something else starts. False if it can't: nothing is
+     * playing, or it's live with nothing recorded ahead to catch up on.
+     */
+    fun setSpeed(speed: Float): Boolean = false
     fun setVolume(volume: Int)
     fun toggleMute()
     fun release()

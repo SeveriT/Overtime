@@ -37,6 +37,25 @@ actual fun scanLocalFolders(folders: List<String>): List<LocalFile> {
     return result
 }
 
+/** Folders above the file that can name its show ("Show/Season 1/05.mkv"). */
+private const val NAMING_FOLDERS = 2
+
+actual fun localFileAt(path: String): LocalFile? {
+    val video = File(path).absoluteFile
+    if (!video.isFile) return null
+    val dir = video.parentFile
+    return LocalFile(
+        path = video.path,
+        name = video.name,
+        folders = generateSequence(dir) { it.parentFile }.map { it.name }.filter { it.isNotEmpty() }
+            .take(NAMING_FOLDERS).toList().asReversed(),
+        ownArt = findArt(dir, listOf(video.nameWithoutExtension, "${video.nameWithoutExtension}-poster")),
+        folderArt = findArt(dir, ART_NAMES),
+        parentArt = dir.parentFile?.let { findArt(it, ART_NAMES) },
+        videosInFolder = dir.listFiles()?.count { it.isFile && it.extension.lowercase() in VIDEO_EXTENSIONS } ?: 1,
+    )
+}
+
 private fun findArt(dir: File, names: List<String>): String? {
     for (name in names) for (ext in ART_EXTENSIONS) {
         val file = File(dir, "$name.$ext")

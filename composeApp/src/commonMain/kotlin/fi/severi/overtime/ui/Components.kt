@@ -53,6 +53,8 @@ import coil3.size.Size as CoilSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -86,6 +88,30 @@ fun VolumeSlider(volume: Int, muted: Boolean, onVolumeChange: (Int) -> Unit, mod
         },
         modifier = modifier.semantics { role = Role.Button },
     )
+}
+
+/** "2x", "1.25x". */
+internal fun formatSpeed(speed: Float): String = speed.toString().removeSuffix(".0") + "x"
+
+/** Picks a playback speed in steps of a quarter. */
+@Composable
+internal fun SpeedSlider(speed: Float, range: ClosedFloatingPointRange<Float>, label: String, onChange: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Slider(
+            value = speed,
+            onValueChange = { onChange((it * 4).roundToInt() / 4f) },
+            valueRange = range,
+            // The stops between the two ends.
+            steps = ((range.endInclusive - range.start) * 4).roundToInt() - 1,
+            modifier = Modifier.weight(1f).semantics { contentDescription = label },
+        )
+        Text(
+            formatSpeed(speed),
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(52.dp),
+        )
+    }
 }
 
 /**

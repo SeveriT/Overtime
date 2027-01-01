@@ -26,11 +26,23 @@ data class LocalFile(
     val videosInFolder: Int = 1,
 )
 
+/** An episode found by its file path, with the series and season it belongs to. */
+data class LocalEpisode(val series: LibraryItem, val details: SeriesDetails, val season: Season, val episode: Episode)
+
 /** The user's collection as library items: movies, and series with their seasons and episodes. */
 data class LocalIndex(val movies: List<LibraryItem>, val shows: List<Pair<LibraryItem, SeriesDetails>>) {
     val isEmpty: Boolean get() = movies.isEmpty() && shows.isEmpty()
 
     fun show(id: String): SeriesDetails? = shows.firstOrNull { it.first.id == id }?.second
+
+    fun movie(path: String): LibraryItem? = movies.firstOrNull { it.id == path }
+
+    fun episode(path: String): LocalEpisode? {
+        for ((item, details) in shows) for (season in details.seasons) {
+            season.episodes.firstOrNull { it.id == path }?.let { return LocalEpisode(item, details, season, it) }
+        }
+        return null
+    }
 
     /** [art] applied to the title [id] (posters only where the files didn't bring their own). */
     fun withArt(id: String, art: LocalArt): LocalIndex = LocalIndex(
@@ -71,7 +83,7 @@ data class LocalIndex(val movies: List<LibraryItem>, val shows: List<Pair<Librar
 @kotlinx.serialization.Serializable
 data class LocalArt(val imdbId: String? = null, val poster: String? = null, val backdrop: String? = null)
 
-/** Video file types scanned for. */
+/** Video file types scanned for. installer/overtime.iss registers the same ones for "Open with". */
 val VIDEO_EXTENSIONS = setOf("mkv", "mp4", "m4v", "avi", "mov", "wmv", "ts", "m2ts", "mts", "webm", "mpg", "mpeg", "flv", "ogv", "3gp", "divx")
 
 /**
@@ -203,6 +215,9 @@ object LocalLibraryParser {
 
 /** Video files under the given folders, with their artwork. Blocking: call off the UI thread. */
 expect fun scanLocalFolders(folders: List<String>): List<LocalFile>
+
+/** One video file from anywhere, described the same way as the scanned ones; null if it doesn't exist. */
+expect fun localFileAt(path: String): LocalFile?
 
 /** Asks for a folder with the system picker; null when cancelled. */
 expect fun pickFolder(): String?

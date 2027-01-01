@@ -1,16 +1,26 @@
 package fi.severi.overtime
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.LocalWindowExceptionHandlerFactory
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -24,6 +34,10 @@ import java.awt.Frame
 import javax.swing.Timer
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
+import java.awt.Window as AwtWindow
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
+import java.io.File
 import kotlin.math.roundToInt
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -35,13 +49,18 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import fi.severi.overtime.data.FileStore
 import fi.severi.overtime.data.Repository
+import fi.severi.overtime.player.VlcInstall
+import fi.severi.overtime.player.VlcMissingException
 import fi.severi.overtime.player.VlcPlayer
 import fi.severi.overtime.ui.App
 import fi.severi.overtime.ui.ShortcutGuard
@@ -51,8 +70,12 @@ import fi.severi.overtime.ui.OvertimeTheme
 import fi.severi.overtime.ui.contentColorFor
 import fi.severi.overtime.ui.isLightColor
 import fi.severi.overtime.ui.sidebarColorOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.jetbrains.skia.Image
@@ -97,20 +120,72 @@ private fun loadAppIcon(): Painter? = runCatching {
     BitmapPainter(Image.makeFromEncoded(bytes).toComposeImageBitmap())
 }.getOrNull()
 
-fun main() {
+/** A held play / pause key is let go when [window] loses the keyboard: its key-up goes elsewhere. */
+@Composable
+internal fun ReleaseKeyOnFocusLoss(window: AwtWindow, vm: AppViewModel) {
+    DisposableEffect(window, vm) {
+        val listener = object : WindowAdapter() {
+            override fun windowLostFocus(e: WindowEvent?) = vm.playPauseKey.cancel()
+        }
+        window.addWindowFocusListener(listener)
+        onDispose { window.removeWindowFocusListener(listener) }
+    }
+}
+
+/** Shown instead of the app when VLC is missing or won't start. */
+@Composable
+private fun PlayerMissing(problem: Throwable?, onRetry: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            Modifier.padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
+        ) {
+            Text(
+                problem?.message ?: "Could not start the video player.",
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 480.dp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onRetry, shapes = ButtonDefaults.shapes()) { Text("Try again") }
+                if (problem is VlcMissingException) {
+                    Button(onClick = { uriHandler.openUri(VlcInstall.DOWNLOAD_URL) }, shapes = ButtonDefaults.shapes()) { Text("Download VLC") }
+                }
+            }
+        }
+    }
+}
+
+/** [args]: Windows passes the file's path when a video is opened with Overtime. */
+fun main(args: Array<String>) {
     StartupLog.mark("java")
     ErrorLog.install()
-    runApp()
+    val file = args.map(::File).firstOrNull { it.isFile }?.absolutePath
+    val opened = Channel<String>(Channel.UNLIMITED)
+    val instance = SingleInstance(File(FileStore().directory))
+    // Already running: the file plays there, and this start is done.
+    if (!instance.claim { opened.trySend(it) } && file != null && instance.send(file)) return
+    runApp(file, opened)
+}
+
+/** [file] is played at start; those arriving in [opened] when they're opened while the app runs. */
+private fun runApp(file: String?, opened: ReceiveChannel<String>) = application {
+    // Try again, after installing VLC, starts everything afresh.
+    var attempt by remember { mutableStateOf(0) }
+    key(attempt) { OvertimeApp(file, opened, onRetry = { attempt++ }) }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-private fun runApp() = application {
+@Composable
+private fun ApplicationScope.OvertimeApp(file: String?, opened: ReceiveChannel<String>, onRetry: () -> Unit) {
     val appIcon = remember { loadAppIcon() }
     val repo = remember { Repository(FileStore()) }
     // VLC takes the subtitle look at start-up, so it comes from the saved settings.
     val playerResult = remember { runCatching { repo.loadSettings().let { VlcPlayer(it.subtitles, it.audio) } }.also { StartupLog.mark("vlc") } }
     // Settings, sources and the cached channel lists.
-    val vm = remember { playerResult.getOrNull()?.let { AppViewModel(repo, it) }.also { StartupLog.mark("data") } }
+    val vm = remember { playerResult.getOrNull()?.let { AppViewModel(repo, it, file) }.also { StartupLog.mark("data") } }
 
     val saved = remember { vm?.settings?.value?.window }
     val windowState = rememberWindowState(
@@ -168,6 +243,21 @@ private fun runApp() = application {
         }
     }
 
+    // Back from picture-in-picture or minimised, and in front of other windows.
+    fun showMainWindow() {
+        vm?.leavePip()
+        val main = mainWindow
+        if (main == null || !TitleBar.bringToFront(main)) windowState.isMinimized = false
+        main?.let(::keepTitleBarOnScreen)
+    }
+    LaunchedEffect(Unit) {
+        // Without VLC the files wait until trying again works.
+        if (vm != null) for (path in opened) {
+            showMainWindow()
+            withContext(Dispatchers.IO) { vm.openFile(path) }
+        }
+    }
+
     // Errors are logged to error.log; a harmless Compose teardown error is not shown.
     CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides ErrorLog.windowHandlerFactory) {
         Window(
@@ -185,6 +275,7 @@ private fun runApp() = application {
             title = "Overtime",
             icon = appIcon,
             onKeyEvent = { event ->
+                if (event.type == KeyEventType.KeyUp && vm?.playPauseKey?.release(event.key.keyCode) == true) return@Window true
                 if (event.type != KeyEventType.KeyDown || vm == null) return@Window false
                 // Settings or Sources open, or typing in a search field: the keys belong to that.
                 if (ShortcutGuard.active) return@Window false
@@ -195,7 +286,7 @@ private fun runApp() = application {
                 if (vm.library.visible.value) {
                     return@Window when {
                         pressed(Shortcut.BACK) || pressed(Shortcut.LIBRARY) -> { vm.library.close(); true }
-                        pressed(Shortcut.PLAY_PAUSE) -> { vm.player.togglePause(); true }
+                        pressed(Shortcut.PLAY_PAUSE) -> { vm.playPauseKey.press(event.key.keyCode); true }
                         pressed(Shortcut.FULLSCREEN) -> { vm.toggleFullscreen(); true }
                         pressed(Shortcut.PIP) -> { vm.enterPip(); true }
                         else -> false
@@ -223,7 +314,7 @@ private fun runApp() = application {
                         !vm.showGroupList.value -> { vm.backToGroups(); true }
                         else -> false
                     }
-                    pressed(Shortcut.PLAY_PAUSE) -> { vm.player.togglePause(); true }
+                    pressed(Shortcut.PLAY_PAUSE) -> { vm.playPauseKey.press(event.key.keyCode); true }
                     pressed(Shortcut.MUTE) -> { vm.player.toggleMute(); true }
                     pressed(Shortcut.SIDEBAR) -> { vm.toggleSidebar(); true }
                     pressed(Shortcut.STREAM_INFO) -> { vm.toggleStats(); true }
@@ -250,6 +341,7 @@ private fun runApp() = application {
                 window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
                 mainWindow = window
             }
+            if (vm != null) ReleaseKeyOnFocusLoss(window, vm)
             LaunchedEffect(Unit) {
                 withFrameNanos { }
                 StartupLog.finish()
@@ -268,13 +360,7 @@ private fun runApp() = application {
                 App(vm)
             } else {
                 OvertimeTheme {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            playerResult.exceptionOrNull()?.message ?: "Could not start the video player.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(32.dp),
-                        )
-                    }
+                    PlayerMissing(playerResult.exceptionOrNull(), onRetry)
                 }
             }
         }
@@ -282,12 +368,7 @@ private fun runApp() = application {
             PipWindow(
                 vm,
                 icon = appIcon,
-                onBack = {
-                    vm.leavePip()
-                    val main = mainWindow
-                    if (main == null || !TitleBar.restoreMinimized(main)) windowState.isMinimized = false
-                    main?.let(::keepTitleBarOnScreen)
-                },
+                onBack = ::showMainWindow,
                 onClose = { vm.closePip() },
             )
         }

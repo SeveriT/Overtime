@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -121,13 +122,14 @@ fun PipWindow(vm: AppViewModel, icon: Painter?, onBack: () -> Unit, onClose: () 
         undecorated = true,
         resizable = true,
         onKeyEvent = { event ->
+            if (event.type == KeyEventType.KeyUp && vm.playPauseKey.release(event.key.keyCode)) return@DialogWindow true
             if (event.type != KeyEventType.KeyDown) return@DialogWindow false
             val combo = event.toCombo() ?: return@DialogWindow false
             fun pressed(action: Shortcut) = combo in shortcuts.getValue(action)
             val onDemand = vm.currentVod.value != null
             when {
                 pressed(Shortcut.PIP) || pressed(Shortcut.BACK) -> { onBack(); true }
-                pressed(Shortcut.PLAY_PAUSE) -> { vm.player.togglePause(); true }
+                pressed(Shortcut.PLAY_PAUSE) -> { vm.playPauseKey.press(event.key.keyCode); true }
                 pressed(Shortcut.MUTE) -> { vm.player.toggleMute(); true }
                 pressed(Shortcut.VOLUME_UP) -> { vm.adjustVolume(+5); true }
                 pressed(Shortcut.VOLUME_DOWN) -> { vm.adjustVolume(-5); true }
@@ -139,6 +141,7 @@ fun PipWindow(vm: AppViewModel, icon: Painter?, onBack: () -> Unit, onClose: () 
             }
         },
     ) {
+        ReleaseKeyOnFocusLoss(window, vm)
         LaunchedEffect(window) {
             window.isAlwaysOnTop = true
             window.minimumSize = Dimension(PIP_MIN_WIDTH, PIP_MIN_HEIGHT)

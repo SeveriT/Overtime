@@ -1,8 +1,10 @@
 package fi.severi.overtime
 
 import fi.severi.overtime.data.LOCAL_SOURCE
+import fi.severi.overtime.data.LocalLibraryParser
 import fi.severi.overtime.data.Repository
 import fi.severi.overtime.data.Trakt
+import fi.severi.overtime.data.localFileAt
 import fi.severi.overtime.data.nowMillis
 import fi.severi.overtime.model.AudioAdjust
 import fi.severi.overtime.model.ChannelAdjust
@@ -25,6 +27,7 @@ import fi.severi.overtime.model.GroupEntry
 import fi.severi.overtime.model.KeyCombo
 import fi.severi.overtime.model.favoriteGroupKey
 import fi.severi.overtime.model.GroupSort
+import fi.severi.overtime.model.HOLD_SPEEDS
 import fi.severi.overtime.model.Programme
 import fi.severi.overtime.model.Source
 import fi.severi.overtime.player.VideoPlayer
@@ -49,7 +52,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
+/** [openFile]: a video file Overtime was started with, played instead of resuming the last channel. */
+class AppViewModel(private val repo: Repository, val player: VideoPlayer, openFile: String? = null) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _settings = MutableStateFlow(repo.loadSettings())
@@ -201,6 +205,13 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
     fun closePip() {
         if (!player.state.value.paused) player.togglePause()
         pip.value = false
+    }
+
+    /** Tap to pause or resume, hold to speed up; the windows pass their key presses on to it. */
+    val playPauseKey = PlayPauseKey(scope, togglePause = { player.togglePause() }) { fast ->
+        val speed = if (fast) _settings.value.holdSpeed.coerceIn(HOLD_SPEEDS) else 1f
+        // At 1x there's nothing to hold for, so it stays a tap.
+        if (fast && speed == 1f) false else player.setSpeed(speed)
     }
 
     /** Ids of the channels the user hid. */
@@ -584,16 +595,30 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
         }
         scope.launch {
             // Found by the file path, which stays put even when series get merged under one name.
-            val (show, season, episode) = findLocalEpisode(entry.episodeId) ?: return@launch
-            playEpisode(show.first, show.second, season, episode)
+            library.ensureLocalIndex()
+            openFile(entry.episodeId)
         }
     }
 
-    private suspend fun findLocalEpisode(path: String): Triple<Pair<LibraryItem, SeriesDetails>, Season, Episode>? {
-        for (show in library.ensureLocalIndex().shows) for (season in show.second.seasons) {
-            season.episodes.firstOrNull { it.id == path }?.let { return Triple(show, season, it) }
+    /**
+     * Plays a video file from anywhere on the PC (opened from Windows, or a Continue watching card for
+     * one). A file that's in the library folders plays as its library title, with artwork and Up next,
+     * when those have been scanned; otherwise the title comes from the file name. Reads the disk: call
+     * off the UI thread. False if the file doesn't exist.
+     */
+    fun openFile(path: String): Boolean {
+        val file = localFileAt(path) ?: return false
+        val scanned = library.localIndex.value?.takeIf { it.movie(file.path) != null || it.episode(file.path) != null }
+        val index = scanned ?: LocalLibraryParser.parse(listOf(file))
+        closeGuide()
+        val found = index.episode(file.path)
+        if (found != null) {
+            playEpisode(found.series, found.details, found.season, found.episode)
+        } else {
+            val movie = index.movie(file.path) ?: return false
+            playMovie(movie, MovieDetails(null, null, null, null, null, null, movie.backdrop))
         }
-        return null
+        return true
     }
 
     fun addLocalFolder(path: String) {
@@ -611,7 +636,11 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
     fun openSeries(entry: WatchProgress) {
         if (entry.sourceId == LOCAL_SOURCE) {
             val path = entry.episodeId ?: return
-            scope.launch { findLocalEpisode(path)?.let { library.select(it.first.first) } }
+            scope.launch {
+                val found = library.ensureLocalIndex().episode(path)
+                // A file opened from outside the library folders has no series page: play it again.
+                if (found != null) library.select(found.series) else openFile(path)
+            }
             return
         }
         library.select(
@@ -1062,7 +1091,7 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer) {
     // Keep this the LAST initialiser in the class: play() uses state declared all through the class,
     // and Kotlin initialises properties and init blocks top to bottom.
     init {
-        _settings.value.lastChannelId?.let { lastId ->
+        if (openFile == null || !openFile(openFile)) _settings.value.lastChannelId?.let { lastId ->
             _channels.value.values.asSequence().flatten().firstOrNull { it.id == lastId }?.let(::play)
         }
     }

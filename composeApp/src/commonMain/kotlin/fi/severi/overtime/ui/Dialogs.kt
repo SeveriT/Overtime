@@ -91,6 +91,7 @@ import androidx.compose.ui.window.DialogProperties
 import fi.severi.overtime.AppViewModel
 import fi.severi.overtime.data.nowMillis
 import fi.severi.overtime.model.GroupSort
+import fi.severi.overtime.model.HOLD_SPEEDS
 import fi.severi.overtime.model.GuideRefresh
 import fi.severi.overtime.model.Source
 import fi.severi.overtime.model.SourceType
@@ -496,6 +497,7 @@ fun SettingsDialog(vm: AppViewModel, onDismiss: () -> Unit, onOpenSources: () ->
     var autoplayNext by remember { mutableStateOf(settings.autoplayNext) }
     var shortcutKeys by remember { mutableStateOf(settings.shortcuts) }
     var upNextLead by remember { mutableStateOf(settings.upNextLead) }
+    var holdSpeed by remember { mutableStateOf(settings.holdSpeed.coerceIn(HOLD_SPEEDS)) }
     var subtitles by remember { mutableStateOf(settings.subtitles) }
     var subtitleLanguage by remember { mutableStateOf(settings.subtitleLanguage) }
     var audioLanguage by remember { mutableStateOf(settings.audioLanguage) }
@@ -535,6 +537,7 @@ fun SettingsDialog(vm: AppViewModel, onDismiss: () -> Unit, onOpenSources: () ->
                             autoplayNext = autoplayNext,
                             shortcuts = shortcutKeys,
                             upNextLead = upNextLead,
+                            holdSpeed = holdSpeed,
                             subtitles = subtitles,
                             subtitleLanguage = subtitleLanguage,
                             audioLanguage = audioLanguage,
@@ -652,6 +655,14 @@ fun SettingsDialog(vm: AppViewModel, onDismiss: () -> Unit, onOpenSources: () ->
             )
             FieldLabel("Show Up next before the end (about when the credits start)")
             ChipChoice(UpNextLead.entries, upNextLead, { it.label }) { upNextLead = it }
+            FieldLabel("Speed while holding Space")
+            SpeedSlider(holdSpeed, HOLD_SPEEDS, label = "Speed while holding Space", onChange = { holdSpeed = it })
+            Text(
+                "Works in movies and episodes, and on channels while you're behind live. A tap still pauses. " +
+                    "1x turns it off. Follows the Play / pause key if you've changed it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             SectionHeader("Network")
             OutlinedTextField(userAgent, { userAgent = it }, label = { Text("HTTP user agent") }, singleLine = true, modifier = Modifier.fillMaxWidth())
