@@ -43,7 +43,7 @@ kotlin {
     }
 }
 
-val appVersion = "1.0.0"
+val appVersion = "1.0.1"
 
 compose.desktop {
     application {
