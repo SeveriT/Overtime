@@ -232,15 +232,13 @@ private fun ApplicationScope.OvertimeApp(file: String?, opened: ReceiveChannel<S
         }
     }
 
-    // Picture-in-picture: the main window is minimised while the small one shows the video. Minimising it
-    // while something plays switches to picture-in-picture too, and restoring it from the taskbar ends it.
+    // Picture-in-picture: the main window is minimised while the small one shows the video, and restoring
+    // it from the taskbar ends it. Minimising it by hand just minimises it; whatever plays goes on.
     val pip by (vm?.pip ?: MutableStateFlow(false)).collectAsState()
     LaunchedEffect(pip) { if (pip) windowState.isMinimized = true }
     LaunchedEffect(windowState) {
         snapshotFlow { windowState.isMinimized }.collect { minimized ->
-            if (vm == null) return@collect
-            if (minimized && !vm.pip.value && vm.isPlaying) vm.enterPip()
-            if (!minimized && vm.pip.value) vm.leavePip()
+            if (!minimized && vm?.pip?.value == true) vm.leavePip()
         }
     }
 

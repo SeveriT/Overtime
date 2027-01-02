@@ -190,9 +190,6 @@ class AppViewModel(private val repo: Repository, val player: VideoPlayer, openFi
     /** A channel, movie or episode is open (playing or paused), so there's something to show in a small window. */
     val hasPlayback: Boolean get() = currentChannel.value != null || currentVod.value != null
 
-    /** Playing right now (not paused or failed): minimising the window then switches to picture-in-picture. */
-    val isPlaying: Boolean get() = hasPlayback && player.state.value.let { !it.paused && it.error == null }
-
     fun enterPip() {
         if (hasPlayback) pip.value = true
     }

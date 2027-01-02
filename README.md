@@ -39,7 +39,7 @@ IPTV player for Windows, built with Kotlin, Compose Multiplatform (Material 3 Ex
 - Stream info: resolution, frame rate, codec, bitrate and more, with copy stream URL
 - Hold Space to speed up, from 1x to 3x
 - Fullscreen and customisable keyboard shortcuts
-- Picture-in-picture: a small always-on-top window you can move and resize, with play/pause, channel, mute and fit-to-video controls; minimising the window while something plays switches to it
+- Picture-in-picture: a small always-on-top window you can move and resize, with play/pause, channel, mute and fit-to-video controls
 
 ### Look
 - Material 3 Expressive design
