@@ -11,6 +11,9 @@ Unexpected errors are written to `%APPDATA%\Overtime\error.log` (`ErrorLog`).
 - `composeApp/src/commonMain` – models, M3U/Xtream/EPG data layer, `AppViewModel`, all UI.
 - `composeApp/src/jvmMain` – `Main.kt` (window + shortcuts), `VlcPlayer` (frames rendered to an `ImageBitmap`
   via a vlcj callback surface, no AWT interop), StAX XMLTV parser, file store in `%APPDATA%\Overtime`.
+- Fullscreen is `FullscreenFrame` (Win32: frame off, window fitted to the monitor), not `WindowPlacement.Fullscreen`:
+  Java leaves the frame on when Direct3D isn't available, and drops fullscreen when minimised.
+  `FullscreenFrameTest` measures it in real windows (OVERTIME_SMOKE=1).
 - Platform hooks are `expect`/`actual` declarations in `data/Platform.kt`.
 
 ## Conventions

@@ -86,8 +86,11 @@ private const val GUIDE_STEP_MS = 30 * 60_000L
 private const val MIN_WINDOW_WIDTH = 590
 private const val MIN_WINDOW_HEIGHT = 480
 
-/** Time for the window to leave fullscreen before it is maximised again. */
+/** Time for the window to finish leaving fullscreen before its size and position are remembered again. */
 private const val FULLSCREEN_EXIT_SETTLE_MS = 150L
+
+/** How often a fullscreen window is checked to still cover its monitor (the resolution may change). */
+private const val FULLSCREEN_CHECK_MS = 500L
 
 /** True when a usable part of the saved window lies on a connected screen (a monitor may have been unplugged). */
 internal fun isOnScreen(b: WindowBounds): Boolean = runCatching {
@@ -196,11 +199,11 @@ private fun ApplicationScope.OvertimeApp(file: String?, opened: ReceiveChannel<S
     )
     // Size and position while floating, so a maximised or fullscreen window still remembers its normal bounds.
     var floating by remember { mutableStateOf(saved?.copy(maximized = false)) }
-    // Briefly Floating while leaving fullscreen for a maximised window; those bounds aren't the normal size.
-    var leavingFullscreen by remember { mutableStateOf(false) }
+    // Fullscreen is an ordinary window without its frame, so its bounds aren't the normal size.
+    var covering by remember { mutableStateOf(false) }
     LaunchedEffect(windowState) {
         snapshotFlow { Triple(windowState.placement, windowState.position, windowState.size) }.collect { (placement, pos, size) ->
-            if (placement == WindowPlacement.Floating && pos.isSpecified && !leavingFullscreen) {
+            if (placement == WindowPlacement.Floating && pos.isSpecified && !covering) {
                 floating = WindowBounds(pos.x.value.roundToInt(), pos.y.value.roundToInt(), size.width.value.roundToInt(), size.height.value.roundToInt())
             }
         }
@@ -209,31 +212,29 @@ private fun ApplicationScope.OvertimeApp(file: String?, opened: ReceiveChannel<S
     val settingsFlow = remember { vm?.settings ?: MutableStateFlow(AppSettings()) }
     val settings by settingsFlow.collectAsState()
     val titleBarColor = sidebarColorOf(settings.sidebarColor)
+    var mainWindow by remember { mutableStateOf<Frame?>(null) }
     // Leaving fullscreen returns to whatever the window was before (maximised or floating).
-    var beforeFullscreen by remember { mutableStateOf(windowState.placement) }
+    var beforeFullscreen by remember { mutableStateOf<FullscreenFrame.Saved?>(null) }
     LaunchedEffect(fullscreen) {
+        val window = mainWindow ?: return@LaunchedEffect
         if (fullscreen) {
-            if (windowState.placement != WindowPlacement.Fullscreen) beforeFullscreen = windowState.placement
-            windowState.placement = WindowPlacement.Fullscreen
-        } else if (windowState.placement == WindowPlacement.Fullscreen) {
-            // Compose's Maximized setter doesn't clear fullscreen, so leave it via Floating and maximise after.
-            if (beforeFullscreen == WindowPlacement.Maximized) {
-                leavingFullscreen = true
-                windowState.placement = WindowPlacement.Floating
-                delay(FULLSCREEN_EXIT_SETTLE_MS)
-                windowState.placement = WindowPlacement.Maximized
-                delay(FULLSCREEN_EXIT_SETTLE_MS)
-                leavingFullscreen = false
-            } else {
-                windowState.placement = WindowPlacement.Floating
+            covering = true
+            if (beforeFullscreen == null) beforeFullscreen = FullscreenFrame.enter(window)
+            while (beforeFullscreen != null) {
+                delay(FULLSCREEN_CHECK_MS)
+                FullscreenFrame.refit(window)
             }
+        } else {
+            beforeFullscreen?.let { FullscreenFrame.leave(window, it) }
+            beforeFullscreen = null
+            delay(FULLSCREEN_EXIT_SETTLE_MS)
+            covering = false
         }
     }
 
     // Picture-in-picture: the main window is minimised while the small one shows the video. Minimising it
     // while something plays switches to picture-in-picture too, and restoring it from the taskbar ends it.
     val pip by (vm?.pip ?: MutableStateFlow(false)).collectAsState()
-    var mainWindow by remember { mutableStateOf<Frame?>(null) }
     LaunchedEffect(pip) { if (pip) windowState.isMinimized = true }
     LaunchedEffect(windowState) {
         snapshotFlow { windowState.isMinimized }.collect { minimized ->
@@ -263,8 +264,8 @@ private fun ApplicationScope.OvertimeApp(file: String?, opened: ReceiveChannel<S
         Window(
             onCloseRequest = {
                 if (vm != null) {
-                    val placement = if (windowState.placement == WindowPlacement.Fullscreen) beforeFullscreen else windowState.placement
-                    floating?.let { bounds -> vm.updateSettings { it.copy(window = bounds.copy(maximized = placement == WindowPlacement.Maximized)) } }
+                    val maximized = beforeFullscreen?.maximized ?: (windowState.placement == WindowPlacement.Maximized)
+                    floating?.let { bounds -> vm.updateSettings { it.copy(window = bounds.copy(maximized = maximized)) } }
                 }
                 // Trakt hears that playback stopped (waiting at most a few seconds).
                 vm?.let { runBlocking { withTimeoutOrNull(3_000) { it.finishTrakt() } } }
